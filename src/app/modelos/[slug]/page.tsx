@@ -109,8 +109,7 @@ export default async function ModelDetailPage({ params }: ModelPageProps) {
             <span className="breadcrumb-current">{model.name}</span>
           </nav>
 
-          {/* Model Hero Header - Comentado por solicitud del cliente */}
-          {/*
+          {/* Ficha Visual del Vehículo con Galería Fotográfica Oficial */}
           <section className="model-hero-card">
             <div className="model-hero-grid">
               <div className="model-hero-info">
@@ -152,16 +151,18 @@ export default async function ModelDetailPage({ params }: ModelPageProps) {
                     <MessageCircle size={16} />
                     <span>Solicitar Propuesta Oficial&nbsp;↓</span>
                   </a>
-                  <a
-                    href={model.sheetPdf}
-                    download
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-outline btn-model-pdf"
-                  >
-                    <FileDown size={16} />
-                    <span>Descargar Ficha Técnica PDF&nbsp;↓</span>
-                  </a>
+                  {model.sheetPdf && (
+                    <a
+                      href={model.sheetPdf}
+                      download
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-outline btn-model-pdf"
+                    >
+                      <FileDown size={16} />
+                      <span>Descargar Ficha Técnica PDF&nbsp;↓</span>
+                    </a>
+                  )}
                 </div>
               </div>
 
@@ -177,7 +178,6 @@ export default async function ModelDetailPage({ params }: ModelPageProps) {
               </div>
             </div>
           </section>
-          */}
 
           {/* Tabs Unificadas: Ficha Técnica & Ficha Comercial */}
           <ModelTabsSection model={model} />

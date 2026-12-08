@@ -191,7 +191,7 @@ export default function QuickModelFinancingModal({
         <div
           style={{
             padding: '18px 24px',
-            background: 'linear-gradient(135deg, #05141f 0%, #0f2942 100%)',
+            background: 'linear-gradient(135deg, #0A192F 0%, #0f2942 100%)',
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
@@ -208,7 +208,7 @@ export default function QuickModelFinancingModal({
                   padding: '2px 8px',
                   borderRadius: '6px',
                   background: '#38bdf8',
-                  color: '#05141f',
+                  color: '#0A192F',
                   textTransform: 'uppercase',
                 }}
               >
@@ -368,8 +368,8 @@ export default function QuickModelFinancingModal({
                     flex: 1,
                     padding: '6px 2px',
                     borderRadius: '6px',
-                    border: termMonths === m ? '2px solid #05141f' : '1px solid #cbd5e1',
-                    background: termMonths === m ? '#05141f' : '#ffffff',
+                    border: termMonths === m ? '2px solid #0A192F' : '1px solid #cbd5e1',
+                    background: termMonths === m ? '#0A192F' : '#ffffff',
                     color: termMonths === m ? '#ffffff' : '#334155',
                     fontSize: '11.5px',
                     fontWeight: 700,

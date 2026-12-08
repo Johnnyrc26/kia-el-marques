@@ -40,7 +40,7 @@
   --g60: #64748b;
   --g80: #334155;
   --g90: #1e293b;
-  --g100: #05141f;
+  --g100: #0A192F;
 
   /* Accent Colors */
   --kia-red: #ea0029;
@@ -969,7 +969,7 @@ footer.editorial-footer {
   font-size: 12.5px;
   font-weight: 700;
   color: #ffffff;
-  background: #05141f;
+  background: #0A192F;
   border-radius: 9999px;
   transition: all 0.15s ease;
   text-decoration: none;
@@ -1210,7 +1210,7 @@ footer.editorial-footer {
   overflow: hidden;
   box-shadow: 0 10px 30px rgba(5, 20, 31, 0.12);
   border: 1px solid var(--g10);
-  background: #05141f;
+  background: #0A192F;
 }
 
 .hero-carousel-viewport {
@@ -3576,7 +3576,7 @@ footer.editorial-footer {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: #05141f;
+  background: #0A192F;
   color: #ffffff;
   font-weight: 800;
   font-size: 14px;
@@ -4054,7 +4054,7 @@ footer.editorial-footer {
   gap: 6px;
   background: #f8fafc;
   border: 1px solid #cbd5e1;
-  color: #05141f;
+  color: #0A192F;
   padding: 11px 14px;
   border-radius: 40px;
   font-size: 13px;
@@ -4067,7 +4067,7 @@ footer.editorial-footer {
 .advisor-dock-btn-map:hover {
   background: #e2e8f0;
   border-color: #94a3b8;
-  color: #05141f;
+  color: #0A192F;
   transform: translateY(-1px);
 }
 

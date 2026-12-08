@@ -908,7 +908,7 @@ _Por favor confirmar recepción._`;
     return (
       <main className="main-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '80vh', padding: '24px' }}>
         <div className="editorial-card" style={{ maxWidth: '440px', width: '100%', textAlign: 'center', padding: '40px 32px' }}>
-          <div style={{ display: 'inline-flex', padding: '16px', background: '#05141f', borderRadius: '50%', color: '#ffffff', marginBottom: '18px' }}>
+          <div style={{ display: 'inline-flex', padding: '16px', background: '#0A192F', borderRadius: '50%', color: '#ffffff', marginBottom: '18px' }}>
             <ShieldCheck size={32} />
           </div>
           <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#0f172a', marginBottom: '8px' }}>
@@ -985,7 +985,7 @@ _Por favor confirmar recepción._`;
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                background: '#05141f',
+                background: '#0A192F',
                 color: '#ffffff',
                 border: 'none',
                 padding: '8px 15px',
@@ -1069,7 +1069,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'resumen' ? '#05141f' : 'transparent',
+              background: activeTab === 'resumen' ? '#0A192F' : 'transparent',
               color: activeTab === 'resumen' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1108,7 +1108,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'prospectos' ? '#05141f' : 'transparent',
+              background: activeTab === 'prospectos' ? '#0A192F' : 'transparent',
               color: activeTab === 'prospectos' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1146,7 +1146,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'asesores' ? '#05141f' : 'transparent',
+              background: activeTab === 'asesores' ? '#0A192F' : 'transparent',
               color: activeTab === 'asesores' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1184,7 +1184,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'metricas' ? '#05141f' : 'transparent',
+              background: activeTab === 'metricas' ? '#0A192F' : 'transparent',
               color: activeTab === 'metricas' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1226,7 +1226,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'clarity' ? '#05141f' : 'transparent',
+              background: activeTab === 'clarity' ? '#0A192F' : 'transparent',
               color: activeTab === 'clarity' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1268,7 +1268,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'meta' ? '#05141f' : 'transparent',
+              background: activeTab === 'meta' ? '#0A192F' : 'transparent',
               color: activeTab === 'meta' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1307,7 +1307,7 @@ _Por favor confirmar recepción._`;
               padding: '10px 18px',
               borderRadius: '8px 8px 0 0',
               border: 'none',
-              background: activeTab === 'financiamiento' ? '#05141f' : 'transparent',
+              background: activeTab === 'financiamiento' ? '#0A192F' : 'transparent',
               color: activeTab === 'financiamiento' ? '#ffffff' : '#64748b',
               fontWeight: 700,
               fontSize: '13.5px',
@@ -1652,7 +1652,7 @@ _Por favor confirmar recepción._`;
                                     width: '36px',
                                     height: '36px',
                                     borderRadius: '50%',
-                                    background: '#05141f',
+                                    background: '#0A192F',
                                     color: '#ffffff',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -1875,8 +1875,8 @@ _Por favor confirmar recepción._`;
                                     gap: '6px',
                                     padding: '7px 12px',
                                     borderRadius: '7px',
-                                    background: '#05141f',
-                                    border: '1px solid #05141f',
+                                    background: '#0A192F',
+                                    border: '1px solid #0A192F',
                                     color: '#ffffff',
                                     fontSize: '12px',
                                     fontWeight: 700,
@@ -1952,7 +1952,7 @@ _Por favor confirmar recepción._`;
                               width: '38px',
                               height: '38px',
                               borderRadius: '50%',
-                              background: '#05141f',
+                              background: '#0A192F',
                               color: '#ffffff',
                               display: 'flex',
                               alignItems: 'center',
@@ -2090,7 +2090,7 @@ _Por favor confirmar recepción._`;
                             gap: '6px',
                             padding: '10px 12px',
                             borderRadius: '8px',
-                            background: '#05141f',
+                            background: '#0A192F',
                             color: '#ffffff',
                             border: 'none',
                             fontWeight: 700,
@@ -2376,7 +2376,7 @@ _Por favor confirmar recepción._`;
                             height: '56px',
                             borderRadius: '50%',
                             overflow: 'hidden',
-                            background: '#05141f',
+                            background: '#0A192F',
                             color: '#ffffff',
                             display: 'flex',
                             alignItems: 'center',
@@ -2488,7 +2488,7 @@ _Por favor confirmar recepción._`;
                         gap: '6px',
                         padding: '10px 14px',
                         borderRadius: '8px',
-                        background: '#05141f',
+                        background: '#0A192F',
                         border: 'none',
                         color: '#ffffff',
                         fontSize: '12.5px',
@@ -2569,7 +2569,7 @@ _Por favor confirmar recepción._`;
                       <div key={item.label}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', fontSize: '13px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ width: '20px', height: '20px', borderRadius: '50%', background: idx === 0 ? '#05141f' : '#f1f5f9', color: idx === 0 ? '#fff' : '#64748b', fontSize: '11px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span style={{ width: '20px', height: '20px', borderRadius: '50%', background: idx === 0 ? '#0A192F' : '#f1f5f9', color: idx === 0 ? '#fff' : '#64748b', fontSize: '11px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
                               {idx + 1}
                             </span>
                             <strong style={{ color: '#0f172a' }}>{item.label}</strong>
@@ -2583,7 +2583,7 @@ _Por favor confirmar recepción._`;
                             style={{
                               width: `${item.pct}%`,
                               height: '100%',
-                              background: idx === 0 ? '#05141f' : '#0284c7',
+                              background: idx === 0 ? '#0A192F' : '#0284c7',
                               borderRadius: '4px',
                               transition: 'width 0.4s ease',
                             }}
@@ -2820,7 +2820,7 @@ _Por favor confirmar recepción._`;
                               style={{
                                 width: `${item.pct}%`,
                                 height: '100%',
-                                background: swatch.isSpecial ? '#05141f' : swatch.hex,
+                                background: swatch.isSpecial ? '#0A192F' : swatch.hex,
                                 borderRadius: '4px',
                                 transition: 'width 0.4s ease',
                               }}
@@ -2990,7 +2990,7 @@ _Por favor confirmar recepción._`;
                     gap: '8px',
                     padding: '11px 16px',
                     borderRadius: '9px',
-                    background: '#05141f',
+                    background: '#0A192F',
                     border: 'none',
                     color: '#ffffff',
                     fontWeight: 700,
@@ -3367,7 +3367,7 @@ _Por favor confirmar recepción._`;
                           height: '38px',
                           borderRadius: '50%',
                           overflow: 'hidden',
-                          background: isCurrentAdvisor ? '#0284c7' : '#05141f',
+                          background: isCurrentAdvisor ? '#0284c7' : '#0A192F',
                           color: '#ffffff',
                           display: 'flex',
                           alignItems: 'center',

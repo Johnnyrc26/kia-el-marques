@@ -137,7 +137,7 @@ export function Resumen360View({
       {/* Header / Pulso 360° */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #05141f 0%, #0d2235 100%)',
+          background: 'linear-gradient(135deg, #0A192F 0%, #0d2235 100%)',
           color: '#ffffff',
           borderRadius: '12px',
           padding: '24px 28px',
@@ -1088,7 +1088,7 @@ export function Resumen360View({
       {/* Banner / Acceso Rápido a la Calculadora de Financiamiento (7 Entidades) */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #05141f 0%, #0c4a6e 100%)',
+          background: 'linear-gradient(135deg, #0A192F 0%, #0c4a6e 100%)',
           borderRadius: '14px',
           padding: '20px 24px',
           color: '#ffffff',
@@ -1127,7 +1127,7 @@ export function Resumen360View({
                   padding: '2px 8px',
                   borderRadius: '10px',
                   background: '#38bdf8',
-                  color: '#05141f',
+                  color: '#0A192F',
                 }}
               >
                 7 Entidades Oficiales
@@ -1147,7 +1147,7 @@ export function Resumen360View({
             border: 'none',
             borderRadius: '9px',
             padding: '11px 20px',
-            color: '#05141f',
+            color: '#0A192F',
             fontSize: '13px',
             fontWeight: 800,
             cursor: 'pointer',

@@ -32,6 +32,8 @@ export interface VehicleModel {
     src: string;
     alt: string;
     caption?: string;
+    category?: 'exterior' | 'interior';
+    objectPosition?: string;
   }[];
 }
 

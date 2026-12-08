@@ -284,7 +284,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
       {initialLead && (
         <div
           style={{
-            background: 'linear-gradient(90deg, #05141f 0%, #0c4a6e 100%)',
+            background: 'linear-gradient(90deg, #0A192F 0%, #0c4a6e 100%)',
             borderRadius: '12px',
             padding: '14px 20px',
             color: '#ffffff',
@@ -321,7 +321,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                     padding: '2px 7px',
                     borderRadius: '5px',
                     background: '#38bdf8',
-                    color: '#05141f',
+                    color: '#0A192F',
                     fontWeight: 800,
                   }}
                 >
@@ -385,7 +385,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                   width: '40px',
                   height: '40px',
                   borderRadius: '10px',
-                  background: '#05141f',
+                  background: '#0A192F',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -426,7 +426,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                 padding: '8px 14px',
                 borderRadius: '7px',
                 border: 'none',
-                background: subTab === 'comparador' ? '#05141f' : 'transparent',
+                background: subTab === 'comparador' ? '#0A192F' : 'transparent',
                 color: subTab === 'comparador' ? '#ffffff' : '#475569',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -448,7 +448,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                 padding: '8px 14px',
                 borderRadius: '7px',
                 border: 'none',
-                background: subTab === 'precios' ? '#05141f' : 'transparent',
+                background: subTab === 'precios' ? '#0A192F' : 'transparent',
                 color: subTab === 'precios' ? '#ffffff' : '#475569',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -470,7 +470,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                 padding: '8px 14px',
                 borderRadius: '7px',
                 border: 'none',
-                background: subTab === 'matriz' ? '#05141f' : 'transparent',
+                background: subTab === 'matriz' ? '#0A192F' : 'transparent',
                 color: subTab === 'matriz' ? '#ffffff' : '#475569',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -492,7 +492,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                 padding: '8px 14px',
                 borderRadius: '7px',
                 border: 'none',
-                background: subTab === 'amortizacion' ? '#05141f' : 'transparent',
+                background: subTab === 'amortizacion' ? '#0A192F' : 'transparent',
                 color: subTab === 'amortizacion' ? '#ffffff' : '#475569',
                 fontSize: '12.5px',
                 fontWeight: 700,
@@ -529,7 +529,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                     padding: '8px 14px',
                     borderRadius: '8px',
                     border: isSelected ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                    background: isSelected ? '#05141f' : '#ffffff',
+                    background: isSelected ? '#0A192F' : '#ffffff',
                     color: isSelected ? '#ffffff' : '#0f172a',
                     cursor: 'pointer',
                     display: 'inline-flex',
@@ -674,8 +674,8 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                     flex: 1,
                     padding: '6px 2px',
                     borderRadius: '6px',
-                    border: selectedMonths === m ? '2px solid #05141f' : '1px solid #cbd5e1',
-                    background: selectedMonths === m ? '#05141f' : '#ffffff',
+                    border: selectedMonths === m ? '2px solid #0A192F' : '1px solid #cbd5e1',
+                    background: selectedMonths === m ? '#0A192F' : '#ffffff',
                     color: selectedMonths === m ? '#ffffff' : '#334155',
                     fontSize: '11.5px',
                     fontWeight: 700,
@@ -1038,7 +1038,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
           <div
             style={{
               padding: '16px 22px',
-              background: '#05141f',
+              background: '#0A192F',
               color: '#ffffff',
               display: 'flex',
               justifyContent: 'space-between',
@@ -1139,7 +1139,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
                             padding: '6px 12px',
                             borderRadius: '6px',
                             border: 'none',
-                            background: isCurrent ? '#0284c7' : '#05141f',
+                            background: isCurrent ? '#0284c7' : '#0A192F',
                             color: '#ffffff',
                             fontSize: '11.5px',
                             fontWeight: 700,
@@ -1179,7 +1179,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
             style={{
               padding: '16px 20px',
               borderBottom: '1px solid #e2e8f0',
-              background: '#05141f',
+              background: '#0A192F',
               color: '#ffffff',
               display: 'flex',
               justifyContent: 'space-between',
@@ -1523,7 +1523,7 @@ export function FinancingCalculatorView({ initialLead, onClearLead }: FinancingC
           {/* Tabla de Amortización */}
           <div className="admin-table-scroll" style={{ maxHeight: '420px', overflowY: 'auto' }}>
             <table className="admin-amortization-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: '12px' }}>
-              <thead style={{ position: 'sticky', top: 0, background: '#05141f', color: '#ffffff', zIndex: 1 }}>
+              <thead style={{ position: 'sticky', top: 0, background: '#0A192F', color: '#ffffff', zIndex: 1 }}>
                 <tr>
                   <th style={{ padding: '10px 14px', textAlign: 'center', width: '60px' }}>Mes #</th>
                   <th style={{ padding: '10px 14px' }}>Saldo Inicial</th>

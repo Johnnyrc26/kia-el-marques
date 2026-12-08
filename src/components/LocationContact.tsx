@@ -20,7 +20,7 @@ export default function LocationContact() {
 
         {/* Official Banner */}
         <div className="official-points-banner" style={{
-          background: 'linear-gradient(135deg, #05141f 0%, #0d2232 100%)',
+          background: 'linear-gradient(135deg, #0A192F 0%, #0d2232 100%)',
           color: '#ffffff',
           borderRadius: 'var(--radius-lg)',
           padding: 'clamp(18px, 4vw, 24px) clamp(16px, 4vw, 28px)',
