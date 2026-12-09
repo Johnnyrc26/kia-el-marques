@@ -233,6 +233,77 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
     }
   };
 
+  const formatPhoneLive = (raw: string): string => {
+    const trimmed = raw.trimStart();
+    // Si es internacional explícito (+...), permitir dígitos, espacios, guiones y paréntesis sin forzar formato local
+    if (trimmed.startsWith('+')) {
+      const cleaned = '+' + trimmed.slice(1).replace(/[^\d\s\-()]/g, '');
+      const digits = cleaned.replace(/\D/g, '');
+      // Auto-corregir +58 04XX... -> +58 4XX...
+      if (digits.startsWith('580') && digits.length >= 6) {
+        const rest = digits.slice(3, 13);
+        return rest.length > 3 ? `+58 ${rest.slice(0, 3)}-${rest.slice(3)}` : `+58 ${rest}`;
+      }
+      if (digits.startsWith('58') && digits.length >= 5) {
+        const rest = digits.slice(2, 12);
+        return rest.length > 3 ? `+58 ${rest.slice(0, 3)}-${rest.slice(3)}` : `+58 ${rest}`;
+      }
+      return cleaned.slice(0, 22);
+    }
+
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return '';
+
+    // 0058... -> +58 ...
+    if (digits.startsWith('0058') && digits.length >= 7) {
+      const rest = digits.slice(4).replace(/^0/, '').slice(0, 10);
+      return rest.length > 3 ? `+58 ${rest.slice(0, 3)}-${rest.slice(3)}` : `+58 ${rest}`;
+    }
+
+    // 584XX... sin signo +
+    if (digits.startsWith('58') && digits.length >= 11 && /^580?(412|414|424|416|426|422|212)/.test(digits)) {
+      const rest = digits.slice(2).replace(/^0/, '').slice(0, 10);
+      return rest.length > 3 ? `+58 ${rest.slice(0, 3)}-${rest.slice(3)}` : `+58 ${rest}`;
+    }
+
+    // Local venezolano con 0 inicial (ej. 0414-1234567)
+    if (digits.startsWith('0')) {
+      const d = digits.slice(0, 11);
+      return d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;
+    }
+
+    // Operadora venezolana sin 0 inicial (ej. 4141234567 -> 0414-1234567)
+    if (/^(412|414|424|416|426|422)/.test(digits)) {
+      const d = ('0' + digits).slice(0, 11);
+      return d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;
+    }
+
+    return raw.replace(/[^\d\s\-()+]/g, '').slice(0, 22);
+  };
+
+  const normalizePhoneForSubmit = (raw: string): { formatted: string; digits: string } => {
+    const trimmed = raw.trim();
+    const digits = trimmed.replace(/\D/g, '');
+    if (!digits) return { formatted: '', digits: '' };
+
+    if (digits.startsWith('0058')) {
+      const rest = digits.slice(4).replace(/^0/, '');
+      return { formatted: rest.length >= 10 ? `+58 ${rest.slice(0, 3)}-${rest.slice(3)}` : `+58 ${rest}`, digits: '58' + rest };
+    }
+    if (digits.startsWith('58') && digits.length >= 12) {
+      const rest = digits.slice(2).replace(/^0/, '');
+      return { formatted: `+58 ${rest.slice(0, 3)}-${rest.slice(3)}`, digits: '58' + rest };
+    }
+    if (digits.length === 10 && /^(412|414|424|416|426|422)/.test(digits)) {
+      const full = '0' + digits;
+      return { formatted: `${full.slice(0, 4)}-${full.slice(4)}`, digits: full };
+    }
+    if (digits.length === 11 && digits.startsWith('0')) {
+      return { formatted: `${digits.slice(0, 4)}-${digits.slice(4)}`, digits };
+    }
+    return { formatted: trimmed, digits };
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -240,21 +311,14 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
     if (!formData.full_name.trim()) {
       errors.full_name = 'Por favor ingresa tu nombre y apellido.';
     }
-    const cleanPhoneDigits = formData.phone.replace(/[^0-9]/g, '');
+
+    const { formatted: normalizedPhone, digits: cleanPhoneDigits } = normalizePhoneForSubmit(formData.phone);
     if (!formData.phone.trim()) {
       errors.phone = 'Por favor ingresa tu número de WhatsApp.';
-    } else if (/^0+$/.test(cleanPhoneDigits) || /^(.)\1{9,}$/.test(cleanPhoneDigits)) {
+    } else if (/^0+$/.test(cleanPhoneDigits) || /^(.)\1{7,}$/.test(cleanPhoneDigits)) {
       errors.phone = 'Ingresa un número de WhatsApp válido.';
-    } else if (cleanPhoneDigits.startsWith('0')) {
-      if (cleanPhoneDigits.length !== 11) {
-        errors.phone = 'El número debe incluir la operadora y tener 11 dígitos (ej. 0414 1234567).';
-      }
-    } else if (cleanPhoneDigits.startsWith('58')) {
-      if (cleanPhoneDigits.length < 12 || cleanPhoneDigits.length > 13) {
-        errors.phone = 'El número con código +58 debe tener 12 dígitos (ej. +58 414 1234567).';
-      }
-    } else if (cleanPhoneDigits.length < 10) {
-      errors.phone = 'Número incompleto. Incluye el código de operadora (ej. 0414 1234567 o internacional).';
+    } else if (cleanPhoneDigits.length < 8) {
+      errors.phone = 'Número incompleto. Incluye operadora y número (ej. 0414-1234567).';
     } else if (cleanPhoneDigits.length > 15) {
       errors.phone = 'El número ingresado es demasiado largo.';
     }
@@ -268,11 +332,19 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
       setErrorMsg('Por favor completa los campos requeridos para continuar.');
       trackClarity('event', 'quiz_error_validacion');
       if (errors.full_name) {
+        trackClarity('event', 'quiz_error_nombre');
         nameInputRef.current?.focus();
       } else if (errors.phone) {
+        trackClarity('event', 'quiz_error_telefono');
         phoneInputRef.current?.focus();
+      } else if (errors.confirmation) {
+        trackClarity('event', 'quiz_error_confirmacion');
       }
       return;
+    }
+
+    if (normalizedPhone && normalizedPhone !== formData.phone) {
+      handleSelect('phone', normalizedPhone);
     }
 
     setIsSubmitting(true);
@@ -304,7 +376,7 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
       `• Segmento: ${formData.buyer_type}`,
       `• Financiamiento: ${formData.financing_interest}`,
       `• Plazo de compra: ${formData.timeline}`,
-      `• Teléfono: ${formData.phone.trim()}`,
+      `• Teléfono: ${normalizePhoneForSubmit(formData.phone).formatted || formData.phone.trim()}`,
     ];
 
     if (formData.email?.trim()) {
@@ -319,6 +391,7 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
     const leadId = `lead_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const leadPayload: LeadSubmission = {
       ...formData,
+      phone: normalizedPhone || formData.phone.trim(),
       id: leadId,
       created_at: new Date().toISOString(),
       advisor_name: advisor?.name || undefined,
@@ -405,7 +478,7 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
       `• Segmento: ${formData.buyer_type}`,
       `• Financiamiento: ${formData.financing_interest}`,
       `• Plazo de compra: ${formData.timeline}`,
-      `• Teléfono: ${formData.phone.trim()}`,
+      `• Teléfono: ${normalizePhoneForSubmit(formData.phone).formatted || formData.phone.trim()}`,
     ];
 
     if (formData.email?.trim()) {
@@ -756,9 +829,11 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
                 <input
                   ref={phoneInputRef}
                   type="tel"
-                  placeholder="Ej. 0412 1234567 o internacional"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  placeholder="Ej. 0414-1234567 o +58 414..."
                   value={formData.phone}
-                  onChange={(e) => handleSelect('phone', e.target.value)}
+                  onChange={(e) => handleSelect('phone', formatPhoneLive(e.target.value))}
                   style={{
                     width: '100%',
                     padding: '10px 14px',

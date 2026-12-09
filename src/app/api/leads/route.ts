@@ -15,8 +15,8 @@ export async function POST(req: Request) {
     }
 
     const cleanDigits = String(body.phone).replace(/\D/g, '');
-    if (cleanDigits.length < 10 || cleanDigits.length > 15) {
-      return NextResponse.json({ error: 'El número de teléfono debe incluir código de área u operadora (ej. 0414 1234567 o internacional).' }, { status: 400 });
+    if (cleanDigits.length < 8 || cleanDigits.length > 15) {
+      return NextResponse.json({ error: 'Ingresa un número de teléfono válido con operadora (ej. 0414-1234567 o internacional).' }, { status: 400 });
     }
 
     const saved = await saveLead(body);
