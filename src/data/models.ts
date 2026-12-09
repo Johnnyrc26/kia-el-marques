@@ -271,9 +271,9 @@ export const vehicleModels: VehicleModel[] = [
         category: 'exterior',
       },
       {
-        src: '/assets/models/seltos/exterior_atardecer.jpg',
-        alt: 'Kia Seltos al atardecer sobre adoquines',
-        caption: 'Diseño audaz con acabados sofisticados al caer la tarde',
+        src: '/assets/models/seltos/exterior_lateral_my27.jpg',
+        alt: 'Perfil lateral Kia Seltos con acabados sofisticados',
+        caption: 'Diseño audaz con acabados sofisticados',
         category: 'exterior',
       },
       {

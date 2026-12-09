@@ -98,7 +98,7 @@ export default function VehicleGalleryCarousel({
         <div className="view-switcher-header">
           <div className="view-switcher-label">
             <span className="view-category-badge">
-              {activeView === 'exterior' ? 'Vista Exterior' : 'Cabina & Confort Interior'}
+              {activeView === 'exterior' ? 'Vista Exterior' : 'Vista Interior'}
             </span>
             <span className="view-counter-badge">
               {currentIndex + 1} de {currentList.length} fotos

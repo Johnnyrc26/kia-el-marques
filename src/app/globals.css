@@ -2200,8 +2200,9 @@ footer.editorial-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px;
+  min-height: 40px;
   padding-inline: 2px;
 }
 
@@ -2209,6 +2210,8 @@ footer.editorial-footer {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .view-category-badge {
@@ -2216,6 +2219,7 @@ footer.editorial-footer {
   font-weight: 700;
   color: var(--kia-midnight);
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .view-counter-badge {
@@ -2226,16 +2230,36 @@ footer.editorial-footer {
   border: 1px solid var(--g10);
   padding: 2px 8px;
   border-radius: 9999px;
+  white-space: nowrap;
 }
 
 .view-switcher-pill-group {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   background: var(--g5);
   border: 1px solid var(--g10);
   border-radius: 9999px;
   padding: 3px;
   gap: 3px;
+}
+
+@media (max-width: 520px) {
+  .view-switcher-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 76px;
+  }
+
+  .view-switcher-pill-group {
+    width: 100%;
+  }
+
+  .view-switcher-btn {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 .view-switcher-btn {
