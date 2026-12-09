@@ -87,15 +87,24 @@ const MANUAL_BENCHMARK_SNAPSHOT = {
 
 function detectVehicle(text?: string | null): string {
   const lower = (text || '').toLowerCase();
-  if (lower.includes('tasman')) return 'Tasman';
-  if (lower.includes('soluto')) return 'Soluto';
+  if (lower.includes('tasman') || lower.includes('pickup') || lower.includes('poder y la presencia')) return 'Tasman';
+  if (lower.includes('soluto') || lower.includes('rutina familiar') || lower.includes('manejar por la ciudad')) return 'Soluto';
+  if (lower.includes('seltos') || lower.includes('altura, diseño') || lower.includes('altura, diseno')) return 'Seltos';
+  if (lower.includes('picanto') || lower.includes('ágil por fuera') || lower.includes('agil por fuera')) return 'Picanto';
   if (lower.includes('sportage')) return 'Sportage';
-  if (lower.includes('seltos')) return 'Seltos';
   if (lower.includes('sonet')) return 'Sonet';
-  if (lower.includes('picanto')) return 'Picanto';
   if (lower.includes('sorento')) return 'Sorento';
   if (lower.includes('carnival')) return 'Carnival';
   return 'Otro';
+}
+
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' });
+  } catch {
+    return iso.slice(0, 10);
+  }
 }
 
 export async function GET(request: Request) {
@@ -182,12 +191,20 @@ export async function GET(request: Request) {
     let liveCampaigns: any[] = [];
     let liveSpendTotal = 0;
     let discoveredAccountId = adAccountId;
-    let discoveredAccountName = 'KiaELMarqués';
+    let discoveredAccountName = 'Kia El Marqués';
     let discoveredCurrency = 'USD';
+    let discoveredAccountStatus = 1;
+    let discoveredBalanceUSD = 0;
+    let discoveredSpendCapUSD: number | null = null;
+    let adBreakdowns: {
+      region: Array<{ region: string; spend: number; reach: number; clicks: number }>;
+      ageGender: Array<{ age: string; gender: string; spend: number; reach: number; clicks: number }>;
+      placement: Array<{ position: string; spend: number; reach: number; clicks: number }>;
+      device: Array<{ device: string; spend: number; reach: number; clicks: number }>;
+    } = { region: [], ageGender: [], placement: [], device: [] };
 
     try {
       const accounts: any[] = [];
-      // Siempre incluir primero la cuenta configurada en META_AD_ACCOUNT_ID (aunque no aparezca en /me/adaccounts)
       if (adAccountId) {
         const normalizedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
         accounts.push({ id: normalizedId, name: 'Kia El Marqués', currency: 'USD' });
@@ -213,56 +230,198 @@ export async function GET(request: Request) {
       }
 
       for (const acc of accounts) {
-          const insRes = await fetch(
-            `https://graph.facebook.com/v21.0/${acc.id}/insights?level=ad&date_preset=maximum&fields=ad_id,ad_name,campaign_name,spend,impressions,reach,inline_link_clicks,cost_per_inline_link_click,date_start,date_stop&limit=100&access_token=${encodeURIComponent(token)}`,
+        // Leer estado real de facturación de la cuenta publicitaria
+        let accStatus = 1;
+        let accBalance = 0;
+        let accSpendCap: number | null = null;
+        try {
+          const metaAccRes = await fetch(
+            `https://graph.facebook.com/v21.0/${acc.id}?fields=id,name,currency,account_status,balance,spend_cap&access_token=${encodeURIComponent(token)}`,
             { cache: 'no-store' }
           );
-          if (insRes.ok) {
-            const insJson = await insRes.json();
-            const rows: any[] = Array.isArray(insJson.data) ? insJson.data : [];
-            if (rows.length > 0) {
-              discoveredAccountId = acc.id;
-              discoveredAccountName = acc.name || discoveredAccountName;
-              discoveredCurrency = acc.currency || discoveredCurrency;
+          if (metaAccRes.ok) {
+            const metaAcc = await metaAccRes.json();
+            if (metaAcc.name) acc.name = metaAcc.name;
+            if (metaAcc.currency) acc.currency = metaAcc.currency;
+            if (typeof metaAcc.account_status === 'number') accStatus = metaAcc.account_status;
+            if (metaAcc.balance) accBalance = Number(metaAcc.balance) / 100;
+            if (metaAcc.spend_cap) accSpendCap = Number(metaAcc.spend_cap) / 100;
+          }
+        } catch {}
+
+        // Leer anuncios reales con estado efectivo, fechas y métricas
+        const adsRes = await fetch(
+          `https://graph.facebook.com/v21.0/${acc.id}/ads?fields=id,name,status,effective_status,created_time,adset{end_time,effective_status},campaign{name,stop_time,effective_status},insights.date_preset(maximum){spend,impressions,reach,inline_link_clicks,cost_per_inline_link_click,actions}&limit=50&access_token=${encodeURIComponent(token)}`,
+          { cache: 'no-store' }
+        );
+        if (adsRes.ok) {
+          const adsJson = await adsRes.json();
+          const adsList: any[] = Array.isArray(adsJson.data) ? adsJson.data : [];
+          if (adsList.length > 0) {
+            discoveredAccountId = acc.id;
+            discoveredAccountName = acc.name || discoveredAccountName;
+            discoveredCurrency = acc.currency || discoveredCurrency;
+            discoveredAccountStatus = accStatus;
+            discoveredBalanceUSD = Number(accBalance.toFixed(2));
+            discoveredSpendCapUSD = accSpendCap;
+          }
+          for (const ad of adsList) {
+            const row = ad.insights?.data?.[0];
+            if (!row) continue;
+            const spend = Number(row.spend || 0);
+            liveSpendTotal += spend;
+            const actionsArr: any[] = Array.isArray(row.actions) ? row.actions : [];
+            const linkClickAction = actionsArr.find((a) => a.action_type === 'link_click');
+            const commentAction = actionsArr.find((a) => a.action_type === 'comment');
+            const clicks = Number(row.inline_link_clicks || linkClickAction?.value || 0);
+            const commentsCount = Number(commentAction?.value || 0);
+            const impressions = Number(row.impressions || 0);
+            const reach = Number(row.reach || 0);
+            const cpc =
+              row.cost_per_inline_link_click !== undefined
+                ? Number(row.cost_per_inline_link_click)
+                : clicks > 0
+                ? Number((spend / clicks).toFixed(3))
+                : 0;
+
+            // Determinar estado real del anuncio (respetando pausas, fecha de fin y estado de tarjeta)
+            const effStatus = String(ad.effective_status || '').toUpperCase();
+            const endIso = ad.adset?.end_time || ad.campaign?.stop_time || null;
+            const isEndedByDate = endIso ? new Date(endIso).getTime() < now : false;
+            const isPausedStatus =
+              effStatus.includes('PAUSED') ||
+              effStatus === 'ARCHIVED' ||
+              effStatus === 'DELETED' ||
+              effStatus === 'DISAPPROVED';
+
+            let normStatus = 'Active';
+            let statusLabel = 'En Circulación';
+            if (isPausedStatus) {
+              normStatus = 'Paused';
+              statusLabel = 'Pausado';
+            } else if (isEndedByDate) {
+              normStatus = 'Completed';
+              statusLabel = 'Finalizado';
+            } else if (accStatus !== 1) {
+              normStatus = 'Paused';
+              statusLabel = 'Pausado (Facturación)';
             }
-            for (const row of rows) {
-              const spend = Number(row.spend || 0);
-              liveSpendTotal += spend;
-              const clicks = Number(row.inline_link_clicks || 0);
-              const impressions = Number(row.impressions || 0);
-              const reach = Number(row.reach || 0);
-              const cpc =
-                row.cost_per_inline_link_click !== undefined
-                  ? Number(row.cost_per_inline_link_click)
-                  : clicks > 0
-                  ? Number((spend / clicks).toFixed(3))
-                  : 0;
-              liveCampaigns.push({
-                id: row.ad_id || `${acc.id}_${liveCampaigns.length}`,
-                name: row.ad_name || row.campaign_name || 'Anuncio Meta',
-                caption: row.campaign_name || row.ad_name || '',
-                vehicle: detectVehicle(`${row.ad_name || ''} ${row.campaign_name || ''}`),
-                status: 'Active',
-                statusLabel: 'Sincronizado en vivo',
-                mediaType: 'reel',
-                date: row.date_start && row.date_stop ? `${row.date_start} – ${row.date_stop}` : '',
-                views: impressions,
-                viewers: reach,
-                resultType: 'Link Clicks',
-                resultCount: clicks,
-                amountSpent: spend,
-                dailyBudget: null,
-                costPerResult: cpc,
-                permalink: '',
-              });
+
+            const startLabel = formatShortDate(ad.created_time);
+            const endLabel = endIso ? formatShortDate(endIso) : '';
+            const dateRangeLabel = endLabel ? `${startLabel} – ${endLabel}` : startLabel;
+
+            const cleanName = String(ad.name || ad.campaign?.name || 'Anuncio Meta').replace(/^Instagram post:\s*/i, '');
+            const lowerName = cleanName.toLowerCase();
+            const isReel =
+              lowerName.includes('tasman redefine') ||
+              lowerName.includes('rutina familiar') ||
+              lowerName.includes('altura, diseño') ||
+              lowerName.includes('ágil por fuera');
+
+            liveCampaigns.push({
+              id: ad.id,
+              name: cleanName,
+              caption: ad.campaign?.name || cleanName,
+              vehicle: detectVehicle(`${cleanName} ${ad.campaign?.name || ''}`),
+              status: normStatus,
+              statusLabel,
+              effectiveStatusRaw: effStatus,
+              mediaType: isReel ? 'reel' : 'post',
+              date: dateRangeLabel,
+              views: impressions,
+              viewers: reach,
+              resultType: 'Link Clicks',
+              resultCount: clicks,
+              commentsCount,
+              amountSpent: spend,
+              dailyBudget: null,
+              costPerResult: cpc,
+              permalink: '',
+            });
+          }
+
+          // Si esta cuenta tuvo anuncios reales, consultar breakdowns en paralelo (región, edad/género, ubicación, dispositivo)
+          if (adsList.length > 0 && adBreakdowns.region.length === 0) {
+            try {
+              const bdUrls = [
+                { key: 'region', bd: 'region' },
+                { key: 'ageGender', bd: 'age,gender' },
+                { key: 'placement', bd: 'publisher_platform,platform_position' },
+                { key: 'device', bd: 'impression_device' },
+              ];
+              const bdResults = await Promise.all(
+                bdUrls.map(async (item) => {
+                  const r = await fetch(
+                    `https://graph.facebook.com/v21.0/${acc.id}/insights?date_preset=maximum&fields=spend,reach,clicks&breakdowns=${item.bd}&limit=50&access_token=${encodeURIComponent(token)}`,
+                    { cache: 'no-store' }
+                  );
+                  if (!r.ok) return { key: item.key, rows: [] };
+                  const j = await r.json();
+                  return { key: item.key, rows: Array.isArray(j.data) ? j.data : [] };
+                })
+              );
+              for (const b of bdResults) {
+                if (b.key === 'region') {
+                  adBreakdowns.region = b.rows
+                    .map((r: any) => ({
+                      region: String(r.region || '').replace('Capital District', 'Distrito Capital (Caracas)').replace(' (state)', ''),
+                      spend: Number(Number(r.spend || 0).toFixed(2)),
+                      reach: Number(r.reach || 0),
+                      clicks: Number(r.clicks || 0),
+                    }))
+                    .sort((a: any, c: any) => c.spend - a.spend)
+                    .slice(0, 10);
+                } else if (b.key === 'ageGender') {
+                  adBreakdowns.ageGender = b.rows
+                    .map((r: any) => ({
+                      age: String(r.age || ''),
+                      gender: r.gender === 'male' ? 'Hombres' : r.gender === 'female' ? 'Mujeres' : 'N/D',
+                      spend: Number(Number(r.spend || 0).toFixed(2)),
+                      reach: Number(r.reach || 0),
+                      clicks: Number(r.clicks || 0),
+                    }))
+                    .sort((a: any, c: any) => c.spend - a.spend)
+                    .slice(0, 8);
+                } else if (b.key === 'placement') {
+                  adBreakdowns.placement = b.rows
+                    .filter((r: any) => Number(r.spend || 0) >= 0.1)
+                    .map((r: any) => ({
+                      position: String(r.platform_position || ''),
+                      spend: Number(Number(r.spend || 0).toFixed(2)),
+                      reach: Number(r.reach || 0),
+                      clicks: Number(r.clicks || 0),
+                    }))
+                    .sort((a: any, c: any) => c.spend - a.spend);
+                } else if (b.key === 'device') {
+                  adBreakdowns.device = b.rows
+                    .filter((r: any) => Number(r.spend || 0) >= 0.1)
+                    .map((r: any) => ({
+                      device: String(r.impression_device || ''),
+                      spend: Number(Number(r.spend || 0).toFixed(2)),
+                      reach: Number(r.reach || 0),
+                      clicks: Number(r.clicks || 0),
+                    }))
+                    .sort((a: any, c: any) => c.spend - a.spend);
+                }
+              }
+            } catch (bdErr) {
+              console.warn('Meta breakdowns fetch warning:', bdErr);
             }
           }
         }
+      }
 
-        if (liveSpendTotal > 0 && liveCampaigns.length > 0) {
-          adsLive = true;
-          liveSpendTotal = Number(liveSpendTotal.toFixed(2));
-        }
+      if (liveSpendTotal > 0 && liveCampaigns.length > 0) {
+        adsLive = true;
+        liveSpendTotal = Number(liveSpendTotal.toFixed(2));
+        liveCampaigns.sort((a, b) => b.amountSpent - a.amountSpent);
+      }
+      if (discoveredAccountStatus === 9 || discoveredBalanceUSD > 0) {
+        warnings.push(
+          `Cuenta publicitaria en período de gracia por facturación (saldo pendiente: $${discoveredBalanceUSD.toFixed(2)} USD). Todos los anuncios están detenidos hasta regularizar el método de pago.`
+        );
+      }
     } catch (e) {
       console.warn('Meta ad accounts discovery error:', e);
       warnings.push('Error consultando cuentas publicitarias de Meta.');
@@ -589,9 +748,12 @@ export async function GET(request: Request) {
         name: adData.name,
         currency: adData.currency || 'USD',
         amountSpent: adData.amount_spent,
-        balance: adData.balance,
+        balance: discoveredBalanceUSD,
+        accountStatus: discoveredAccountStatus,
+        spendCap: discoveredSpendCapUSD,
         campaignsCount: adData.campaigns_count,
         campaigns: adData.campaigns || [],
+        breakdowns: adBreakdowns,
       },
       instagram: {
         id: instagramProfile.id || igId,

@@ -50,6 +50,7 @@ import { Resumen360View } from '@/components/admin/Resumen360View';
 import { ClarityAnalyticsView } from '@/components/admin/ClarityAnalyticsView';
 import { MetaAdsView } from '@/components/admin/MetaAdsView';
 import { FinancingCalculatorView } from '@/components/admin/FinancingCalculatorView';
+import { SaludDigitalView } from '@/components/admin/SaludDigitalView';
 import QuickModelFinancingModal from '@/components/QuickModelFinancingModal';
 
 export default function AdminPage() {
@@ -59,8 +60,8 @@ export default function AdminPage() {
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
   const [loading, setLoading] = useState(false);
   
-  // Tabs: resumen | prospectos | asesores | metricas | clarity | meta | financiamiento
-  const [activeTab, setActiveTab] = useState<'resumen' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento'>('resumen');
+  // Tabs: resumen | prospectos | asesores | metricas | clarity | meta | financiamiento | salud
+  const [activeTab, setActiveTab] = useState<'resumen' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud'>('resumen');
   const [financingTargetLead, setFinancingTargetLead] = useState<{
     fullName?: string;
     phone?: string;
@@ -102,6 +103,10 @@ export default function AdminPage() {
   const [metaLoading, setMetaLoading] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
 
+  // Meta Intelligence (DMs + Comentarios) State
+  const [metaIntel, setMetaIntel] = useState<any | null>(null);
+  const [metaIntelLoading, setMetaIntelLoading] = useState(false);
+
   // Desactivar el tracking/captura de Microsoft Clarity en el panel de administración
   // (mantiene activa la recepción de métricas vía API pero bloquea la grabación de sesiones del admin)
   useEffect(() => {
@@ -123,6 +128,7 @@ export default function AdminPage() {
       const activePass = sessionStorage.getItem('kia_admin_pass') || password || '';
       fetchClarityMetrics(savedToken || undefined);
       fetchMetaData(false, activePass);
+      fetchMetaIntel(false, activePass);
 
       const intervalId = setInterval(() => {
         const currentPass = sessionStorage.getItem('kia_admin_pass') || password || '';
@@ -216,6 +222,28 @@ export default function AdminPage() {
     setClarityToken(clean);
     if (typeof window !== 'undefined') localStorage.setItem('kia_clarity_token', clean);
     if (clean) fetchClarityMetrics(clean, true);
+  };
+
+  const fetchMetaIntel = async (force = false, passOverride?: string) => {
+    setMetaIntelLoading(true);
+    try {
+      const activePass = passOverride ?? (typeof window !== 'undefined' ? sessionStorage.getItem('kia_admin_pass') : null) ?? password;
+      const res = await fetch(
+        `/api/meta/intelligence?${force ? 'refresh=true&' : ''}adminKey=${encodeURIComponent(activePass || '')}&_t=${Date.now()}`,
+        {
+          headers: activePass ? { Authorization: `Bearer ${activePass}` } : undefined,
+          cache: 'no-store',
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setMetaIntel(data);
+      }
+    } catch (e) {
+      console.warn('Meta intelligence fetch warning:', e);
+    } finally {
+      setMetaIntelLoading(false);
+    }
   };
 
   const fetchMetaData = async (force = false, passOverride?: string) => {
@@ -1332,6 +1360,48 @@ _Por favor confirmar recepción._`;
               }}
             >
               7 Entidades
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('salud');
+              if (!metaIntel && !metaIntelLoading) fetchMetaIntel(false);
+            }}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'salud' ? '#0A192F' : 'transparent',
+              color: activeTab === 'salud' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+              position: 'relative',
+              top: '2px',
+            }}
+          >
+            <TrendingUp size={16} />
+            <span>Salud &amp; Embudo</span>
+            <span
+              className="admin-tab-badge-verbose"
+              style={{
+                fontSize: '11px',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: activeTab === 'salud' ? 'rgba(52,211,153,0.25)' : '#dcfce7',
+                color: activeTab === 'salud' ? '#6ee7b7' : '#15803d',
+                fontWeight: 800,
+              }}
+            >
+              En Vivo
             </span>
           </button>
         </div>
@@ -2871,6 +2941,24 @@ _Por favor confirmar recepción._`;
           <FinancingCalculatorView
             initialLead={financingTargetLead}
             onClearLead={() => setFinancingTargetLead(null)}
+          />
+        )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 7: SALUD DIGITAL, EMBUDO UNIFICADO & REPARTO REAL     */}
+        {/* ============================================================== */}
+        {activeTab === 'salud' && (
+          <SaludDigitalView
+            leads={leads}
+            metaData={metaData}
+            metaIntel={metaIntel}
+            metaIntelLoading={metaIntelLoading}
+            clarityData={clarityData}
+            onRefreshAll={() => {
+              fetchMetaData(true);
+              fetchMetaIntel(true);
+            }}
+            loading={loading || metaLoading || clarityLoading}
           />
         )}
 

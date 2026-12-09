@@ -490,7 +490,7 @@ export function MetaAdsView({ data, loading, error, onRefresh }: MetaAdsViewProp
                           boxShadow: isActive ? '0 0 6px #10b981' : 'none',
                         }}
                       />
-                      {isActive ? 'En Circulación (Activo)' : 'Pausado'}
+                      {camp.statusLabel || (isActive ? 'En Circulación (Activo)' : 'Pausado')}
                     </span>
 
                     {/* Fecha */}
