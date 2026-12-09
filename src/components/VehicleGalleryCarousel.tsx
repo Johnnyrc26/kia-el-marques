@@ -153,6 +153,8 @@ export default function VehicleGalleryCarousel({
                 alt={currentPhoto.alt || `${modelName} - Foto`}
                 fill
                 priority={currentIndex === 0}
+                fetchPriority={currentIndex === 0 ? 'high' : 'auto'}
+                quality={80}
                 sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 680px"
                 className={isCutout ? 'view-img-cutout' : 'view-img-scenic'}
                 style={currentPhoto.objectPosition ? { objectPosition: currentPhoto.objectPosition } : undefined}
