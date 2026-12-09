@@ -120,7 +120,7 @@ export async function GET(request: Request) {
   const rawToken = process.env.META_ACCESS_TOKEN;
   const token = rawToken ? rawToken.trim().replace(/^["']|["']$/g, '') : '';
   const pageId = (process.env.META_PAGE_ID || '1479368498584058').trim().replace(/^["']|["']$/g, '');
-  const adAccountId = (process.env.META_AD_ACCOUNT_ID || 'act_1115525761370828').trim().replace(/^["']|["']$/g, '');
+  const adAccountId = (process.env.META_AD_ACCOUNT_ID || 'act_4670159599935866').trim().replace(/^["']|["']$/g, '');
   const igId = (process.env.META_INSTAGRAM_ID || '17841476726821910').trim().replace(/^["']|["']$/g, '');
 
   if (!token) {
@@ -186,20 +186,33 @@ export async function GET(request: Request) {
     let discoveredCurrency = 'USD';
 
     try {
+      const accounts: any[] = [];
+      // Siempre incluir primero la cuenta configurada en META_AD_ACCOUNT_ID (aunque no aparezca en /me/adaccounts)
+      if (adAccountId) {
+        const normalizedId = adAccountId.startsWith('act_') ? adAccountId : `act_${adAccountId}`;
+        accounts.push({ id: normalizedId, name: 'Kia El Marqués', currency: 'USD' });
+      }
       const accRes = await fetch(
         `https://graph.facebook.com/v21.0/me/adaccounts?fields=id,name,currency,amount_spent&access_token=${encodeURIComponent(token)}`,
         { cache: 'no-store' }
       );
       if (accRes.ok) {
         const accJson = await accRes.json();
-        const accounts: any[] = Array.isArray(accJson.data) ? accJson.data : [];
-        if (accounts.length > 0) {
-          discoveredAccountId = accounts[0].id || adAccountId;
-          discoveredAccountName = accounts[0].name || discoveredAccountName;
-          discoveredCurrency = accounts[0].currency || 'USD';
+        const meAccounts: any[] = Array.isArray(accJson.data) ? accJson.data : [];
+        for (const a of meAccounts) {
+          if (a?.id && !accounts.some((x) => x.id === a.id)) {
+            accounts.push(a);
+          }
         }
+      }
 
-        for (const acc of accounts) {
+      if (accounts.length > 0) {
+        discoveredAccountId = accounts[0].id || adAccountId;
+        discoveredAccountName = accounts[0].name || discoveredAccountName;
+        discoveredCurrency = accounts[0].currency || 'USD';
+      }
+
+      for (const acc of accounts) {
           const insRes = await fetch(
             `https://graph.facebook.com/v21.0/${acc.id}/insights?level=ad&date_preset=maximum&fields=ad_id,ad_name,campaign_name,spend,impressions,reach,inline_link_clicks,cost_per_inline_link_click,date_start,date_stop&limit=100&access_token=${encodeURIComponent(token)}`,
             { cache: 'no-store' }
@@ -207,6 +220,11 @@ export async function GET(request: Request) {
           if (insRes.ok) {
             const insJson = await insRes.json();
             const rows: any[] = Array.isArray(insJson.data) ? insJson.data : [];
+            if (rows.length > 0) {
+              discoveredAccountId = acc.id;
+              discoveredAccountName = acc.name || discoveredAccountName;
+              discoveredCurrency = acc.currency || discoveredCurrency;
+            }
             for (const row of rows) {
               const spend = Number(row.spend || 0);
               liveSpendTotal += spend;
@@ -245,9 +263,6 @@ export async function GET(request: Request) {
           adsLive = true;
           liveSpendTotal = Number(liveSpendTotal.toFixed(2));
         }
-      } else {
-        warnings.push('No se pudo consultar me/adaccounts en Meta Graph API.');
-      }
     } catch (e) {
       console.warn('Meta ad accounts discovery error:', e);
       warnings.push('Error consultando cuentas publicitarias de Meta.');
