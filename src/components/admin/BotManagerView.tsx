@@ -68,6 +68,9 @@ export function BotManagerView() {
   const [handoff, setHandoff] = useState<HandoffState | null>(null);
   const [handoffLoading, setHandoffLoading] = useState(false);
   const [conversations, setConversations] = useState<BotConversation[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
@@ -101,19 +104,32 @@ export function BotManagerView() {
     }
   }, []);
 
-  const fetchInbox = useCallback(async () => {
-    setInboxLoading(true);
+  const fetchInbox = useCallback(async (cursor?: string | null) => {
+    if (cursor) setLoadingMore(true);
+    else setInboxLoading(true);
     setInboxError(null);
     try {
-      const res = await fetch('/api/bot/inbox', { cache: 'no-store' });
+      const qs = cursor ? `?after=${encodeURIComponent(cursor)}` : '';
+      const res = await fetch(`/api/bot/inbox${qs}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error cargando conversaciones');
-      setConversations(data.conversations || []);
+      const incoming = (data.conversations || []) as BotConversation[];
+      if (cursor) {
+        setConversations((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...incoming.filter((c) => !seen.has(c.id))];
+        });
+      } else {
+        setConversations(incoming);
+      }
+      setNextCursor(data.nextCursor || null);
+      setHasMore(Boolean(data.hasMore && data.nextCursor));
       setFetchedAt(data.fetchedAt || new Date().toISOString());
     } catch (err) {
       setInboxError(String(err));
     } finally {
       setInboxLoading(false);
+      setLoadingMore(false);
     }
   }, []);
 
@@ -489,7 +505,7 @@ export function BotManagerView() {
             Monitor de Conversaciones ({filtered.length})
           </strong>
           <span style={{ fontSize: '12px', color: '#64748b' }}>
-            Últimos 35 DMs en vivo · @kiaelmarques
+            {conversations.length} chats cargados en vivo · @kiaelmarques
             {fetchedAt ? ` · Actualizado ${new Date(fetchedAt).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}` : ''}
           </span>
         </div>
@@ -808,6 +824,28 @@ export function BotManagerView() {
             );
           })}
         </div>
+
+        {hasMore && (
+          <div style={{ padding: '16px', textAlign: 'center', borderTop: '1px solid #f1f5f9', background: '#f8fafc' }}>
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={() => fetchInbox(nextCursor)}
+              style={{
+                padding: '9px 18px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                background: '#fff',
+                color: '#0A192F',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {loadingMore ? 'Cargando más conversaciones...' : 'Cargar 35 conversaciones más'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -24,13 +24,15 @@ async function getPageToken(): Promise<{ pageId: string; pageToken: string }> {
   return { pageId, pageToken: data.access_token };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const after = searchParams.get('after') || '';
     const { pageId, pageToken } = await getPageToken();
     const url =
       `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram` +
       `&fields=id,updated_time,participants,messages.limit(6){created_time,from,message,attachments}` +
-      `&limit=35&access_token=${encodeURIComponent(pageToken)}`;
+      `&limit=35${after ? `&after=${encodeURIComponent(after)}` : ''}&access_token=${encodeURIComponent(pageToken)}`;
     const res = await fetch(url, { cache: 'no-store' });
     const data = await res.json();
     if (!res.ok) {
@@ -95,7 +97,12 @@ export async function GET() {
       });
     }
 
-    return NextResponse.json({ conversations: items, fetchedAt: new Date().toISOString() });
+    return NextResponse.json({
+      conversations: items,
+      nextCursor: data?.paging?.next ? data?.paging?.cursors?.after || null : null,
+      hasMore: Boolean(data?.paging?.next),
+      fetchedAt: new Date().toISOString(),
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
