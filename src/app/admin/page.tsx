@@ -51,6 +51,7 @@ import { ClarityAnalyticsView } from '@/components/admin/ClarityAnalyticsView';
 import { MetaAdsView } from '@/components/admin/MetaAdsView';
 import { FinancingCalculatorView } from '@/components/admin/FinancingCalculatorView';
 import { SaludDigitalView } from '@/components/admin/SaludDigitalView';
+import { BotManagerView } from '@/components/admin/BotManagerView';
 import QuickModelFinancingModal from '@/components/QuickModelFinancingModal';
 
 export default function AdminPage() {
@@ -60,8 +61,8 @@ export default function AdminPage() {
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
   const [loading, setLoading] = useState(false);
   
-  // Tabs: resumen | prospectos | asesores | metricas | clarity | meta | financiamiento | salud
-  const [activeTab, setActiveTab] = useState<'resumen' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud'>('resumen');
+  // Tabs: resumen | prospectos | asesores | metricas | clarity | meta | financiamiento | salud | bot
+  const [activeTab, setActiveTab] = useState<'resumen' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud' | 'bot'>('resumen');
   const [financingTargetLead, setFinancingTargetLead] = useState<{
     fullName?: string;
     phone?: string;
@@ -1402,6 +1403,40 @@ _Por favor confirmar recepción._`;
               }}
             >
               En Vivo
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('bot')}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'bot' ? '#0A192F' : 'transparent',
+              color: activeTab === 'bot' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            🤖 Gestor del Bot
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: activeTab === 'bot' ? 'rgba(96,165,250,0.25)' : '#dbeafe',
+                color: activeTab === 'bot' ? '#93c5fd' : '#1d4ed8',
+                fontWeight: 800,
+              }}
+            >
+              IG
             </span>
           </button>
         </div>
@@ -2961,6 +2996,11 @@ _Por favor confirmar recepción._`;
             loading={loading || metaLoading || clarityLoading}
           />
         )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 8: GESTOR DEL BOT (CONTROL EN VIVO & MONITOR IG)       */}
+        {/* ============================================================== */}
+        {activeTab === 'bot' && <BotManagerView />}
 
       </div>
 
