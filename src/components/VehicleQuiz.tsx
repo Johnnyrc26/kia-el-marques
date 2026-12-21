@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Check, MessageCircle, AlertCircle } from 'lucide-react';
 import { vehicleModels } from '@/data/models';
 import { LeadSubmission } from '@/types';
+import { captureUtms, formatUtmNote } from '@/lib/utm';
 
 interface VehicleQuizProps {
   initialModel?: string;
@@ -388,17 +389,23 @@ export default function VehicleQuiz({ initialModel, advisor }: VehicleQuizProps)
 
     const waUrl = `https://wa.me/${targetPhone}?text=${encodeURIComponent(messageLines.join('\n'))}`;
 
+    const utms = captureUtms();
+    const utmNote = formatUtmNote(utms);
+    const advisorNote = advisor
+      ? `Solicitud recibida desde tarjeta del asesor: ${advisor.name} (/asesor/${advisor.slug})`
+      : '';
+    const combinedNotes = [formData.notes, advisorNote, utmNote].filter(Boolean).join(' | ') || undefined;
+
     const leadId = `lead_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const leadPayload: LeadSubmission = {
       ...formData,
+      ...(utms || {}),
       phone: normalizedPhone || formData.phone.trim(),
       id: leadId,
       created_at: new Date().toISOString(),
       advisor_name: advisor?.name || undefined,
       advisor_slug: advisor?.slug || undefined,
-      notes: advisor
-        ? `${formData.notes ? `${formData.notes} | ` : ''}Solicitud recibida desde tarjeta del asesor: ${advisor.name} (/asesor/${advisor.slug})`
-        : formData.notes,
+      notes: combinedNotes,
     };
 
     const jsonPayload = JSON.stringify(leadPayload);

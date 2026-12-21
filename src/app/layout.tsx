@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import { UtmTracker } from '@/components/UtmTracker';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://kiaelmarques.com'),
@@ -113,6 +114,7 @@ export default function RootLayout({
         />
       </head>
       <body>
+        <UtmTracker />
         <Navbar />
         {children}
         <Footer />
