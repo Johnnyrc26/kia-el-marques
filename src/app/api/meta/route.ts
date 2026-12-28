@@ -273,10 +273,18 @@ export async function GET(request: Request) {
             const actionsArr: any[] = Array.isArray(row.actions) ? row.actions : [];
             const linkClickAction = actionsArr.find((a) => a.action_type === 'link_click');
             const commentAction = actionsArr.find((a) => a.action_type === 'comment');
+            const msgAction =
+              actionsArr.find((a) => a.action_type === 'onsite_conversion.messaging_conversation_started_7d') ||
+              actionsArr.find((a) => a.action_type === 'onsite_conversion.messaging_first_reply');
             const clicks = Number(row.inline_link_clicks || linkClickAction?.value || 0);
             const commentsCount = Number(commentAction?.value || 0);
+            const messagingChats = Number(msgAction?.value || 0);
             const impressions = Number(row.impressions || 0);
             const reach = Number(row.reach || 0);
+            const cpm = impressions > 0 ? Number(((spend / impressions) * 1000).toFixed(2)) : 0;
+            const frequency = reach > 0 ? Number((impressions / reach).toFixed(2)) : 0;
+            const ctr = impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0;
+            const costPerChat = messagingChats > 0 ? Number((spend / messagingChats).toFixed(2)) : 0;
             const cpc =
               row.cost_per_inline_link_click !== undefined
                 ? Number(row.cost_per_inline_link_click)
@@ -331,12 +339,17 @@ export async function GET(request: Request) {
               date: dateRangeLabel,
               views: impressions,
               viewers: reach,
-              resultType: 'Link Clicks',
+              resultType: messagingChats > 0 ? 'Mensajes IG' : 'Link Clicks',
               resultCount: clicks,
+              messagingChats,
+              costPerChat,
+              cpm,
+              frequency,
+              ctr,
               commentsCount,
               amountSpent: spend,
               dailyBudget: null,
-              costPerResult: cpc,
+              costPerResult: messagingChats > 0 ? costPerChat : cpc,
               permalink: '',
             });
           }

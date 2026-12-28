@@ -52,6 +52,9 @@ import { MetaAdsView } from '@/components/admin/MetaAdsView';
 import { FinancingCalculatorView } from '@/components/admin/FinancingCalculatorView';
 import { SaludDigitalView } from '@/components/admin/SaludDigitalView';
 import { BotManagerView } from '@/components/admin/BotManagerView';
+import { PanelVisualBIView } from '@/components/admin/PanelVisualBIView';
+import { SegmentacionLeadsView } from '@/components/admin/SegmentacionLeadsView';
+import { AlertasEnVivoView } from '@/components/admin/AlertasEnVivoView';
 import QuickModelFinancingModal from '@/components/QuickModelFinancingModal';
 
 export default function AdminPage() {
@@ -61,8 +64,8 @@ export default function AdminPage() {
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
   const [loading, setLoading] = useState(false);
   
-  // Tabs: resumen | prospectos | asesores | metricas | clarity | meta | financiamiento | salud | bot
-  const [activeTab, setActiveTab] = useState<'resumen' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud' | 'bot'>('resumen');
+  // Tabs: resumen | panel_visual | segmentacion | alertas | prospectos | asesores | metricas | clarity | meta | financiamiento | salud | bot
+  const [activeTab, setActiveTab] = useState<'resumen' | 'panel_visual' | 'segmentacion' | 'alertas' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud' | 'bot'>('resumen');
   const [financingTargetLead, setFinancingTargetLead] = useState<{
     fullName?: string;
     phone?: string;
@@ -136,6 +139,7 @@ export default function AdminPage() {
         if (currentPass) {
           fetchLeads(currentPass);
           fetchMetaData(false, currentPass);
+          fetchMetaIntel(false, currentPass);
         }
       }, 5 * 60 * 1000);
 
@@ -687,6 +691,7 @@ _Por favor confirmar recepción._`;
     fetchLeads(key);
     fetchClarityMetrics(undefined, true);
     fetchMetaData(true);
+    fetchMetaIntel(true, key);
     setJustRefreshed(true);
     setTimeout(() => setJustRefreshed(false), 1500);
   };
@@ -1438,6 +1443,115 @@ _Por favor confirmar recepción._`;
             >
               IG
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('panel_visual')}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'panel_visual' ? '#0A192F' : 'transparent',
+              color: activeTab === 'panel_visual' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            📊 Panel Visual BI
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: activeTab === 'panel_visual' ? 'rgba(52,211,153,0.25)' : '#dcfce7',
+                color: activeTab === 'panel_visual' ? '#6ee7b7' : '#15803d',
+                fontWeight: 800,
+              }}
+            >
+              Live
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('segmentacion')}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'segmentacion' ? '#0A192F' : 'transparent',
+              color: activeTab === 'segmentacion' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            🎯 CRM Tópicos IG
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: activeTab === 'segmentacion' ? 'rgba(255,255,255,0.2)' : '#e2e8f0',
+                color: activeTab === 'segmentacion' ? '#ffffff' : '#475569',
+                fontWeight: 800,
+              }}
+            >
+              {Array.isArray(metaIntel?.segLeads) ? metaIntel.segLeads.length : '—'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('alertas')}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'alertas' ? '#0A192F' : 'transparent',
+              color: activeTab === 'alertas' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            🚨 Alertas en Vivo
+            {(() => {
+              const urgentCount = Array.isArray(metaIntel?.botAlerts)
+                ? metaIntel.botAlerts.filter((a: any) => a.type === 'unanswered' || a.type === 'bot_paused').length
+                : 0;
+              return (
+                <span
+                  style={{
+                    fontSize: '11px',
+                    padding: '2px 7px',
+                    borderRadius: '10px',
+                    background: urgentCount > 0 ? '#fee2e2' : activeTab === 'alertas' ? 'rgba(52,211,153,0.25)' : '#dcfce7',
+                    color: urgentCount > 0 ? '#b91c1c' : activeTab === 'alertas' ? '#6ee7b7' : '#15803d',
+                    fontWeight: 800,
+                  }}
+                >
+                  {urgentCount > 0 ? `${urgentCount} urg.` : 'OK'}
+                </span>
+              );
+            })()}
           </button>
         </div>
 
@@ -3001,6 +3115,47 @@ _Por favor confirmar recepción._`;
         {/* PESTAÑA 8: GESTOR DEL BOT (CONTROL EN VIVO & MONITOR IG)       */}
         {/* ============================================================== */}
         {activeTab === 'bot' && <BotManagerView />}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 9: PANEL VISUAL & BI GERENCIAL (EN VIVO)               */}
+        {/* ============================================================== */}
+        {activeTab === 'panel_visual' && (
+          <PanelVisualBIView
+            leads={leads}
+            metaData={metaData}
+            metaIntel={metaIntel}
+            clarityData={clarityData}
+            loading={loading || metaLoading || metaIntelLoading || clarityLoading}
+            onRefresh={handleRefresh}
+            onNavigateTab={setActiveTab}
+          />
+        )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 10: CRM RÁPIDO DE TÓPICOS (LEADS IG)                   */}
+        {/* ============================================================== */}
+        {activeTab === 'segmentacion' && (
+          <SegmentacionLeadsView
+            metaIntel={metaIntel}
+            loading={metaIntelLoading}
+            onRefresh={() => fetchMetaIntel(true)}
+          />
+        )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 11: ALERTAS EN VIVO (SEMÁFORO OPERATIVO)               */}
+        {/* ============================================================== */}
+        {activeTab === 'alertas' && (
+          <AlertasEnVivoView
+            metaData={metaData}
+            metaIntel={metaIntel}
+            loading={metaLoading || metaIntelLoading}
+            onRefresh={() => {
+              fetchMetaData(true);
+              fetchMetaIntel(true);
+            }}
+          />
+        )}
 
       </div>
 
