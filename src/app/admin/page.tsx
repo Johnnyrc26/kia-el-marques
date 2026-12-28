@@ -293,13 +293,24 @@ export default function AdminPage() {
     setCurrentPage(1);
   }, [filterModel, filterStatus, filterAdvisor, searchQuery]);
 
-  // Check existing session on mount
+  // Check existing session on mount (including shared Super Admin HttpOnly session from /oficina)
   useEffect(() => {
     const savedKey = sessionStorage.getItem('kia_admin_pass');
     if (savedKey) {
       setPassword(savedKey);
       fetchLeads(savedKey);
+      return;
     }
+    fetch('/api/oficina/auth', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((sess) => {
+        if (sess?.authenticated && sess?.canAccessAdmin && sess?.adminKey) {
+          sessionStorage.setItem('kia_admin_pass', sess.adminKey);
+          setPassword(sess.adminKey);
+          fetchLeads(sess.adminKey);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Guardar y sincronizar asignaciones locales de asesores para máxima resiliencia
@@ -375,10 +386,17 @@ export default function AdminPage() {
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     fetchLeads(password);
+    // Sincronizar sesión Super Admin compartida con /oficina en segundo plano
+    fetch('/api/oficina/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'johnny.rojas@kiaelmarques.com', password }),
+    }).catch(() => {});
   };
 
   const handleLogout = () => {
     sessionStorage.removeItem('kia_admin_pass');
+    fetch('/api/oficina/auth', { method: 'DELETE' }).catch(() => {});
     setIsAuthenticated(false);
     setPassword('');
     setLeads([]);
@@ -1035,6 +1053,27 @@ _Por favor confirmar recepción._`;
               <Calculator size={14} color="#38bdf8" />
               <span>⚡ Calculadora Crédito (7 Entidades)</span>
             </button>
+
+            <Link
+              href="/oficina"
+              className="btn btn-outline"
+              style={{
+                fontSize: '12.5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                background: '#05141F',
+                color: '#ffffff',
+                borderColor: '#05141F',
+                padding: '8px 14px',
+                textDecoration: 'none',
+                fontWeight: 700,
+              }}
+              title="Cambiar a la Oficina Virtual como Super Admin"
+            >
+              <span>🏢 Oficina Virtual</span>
+            </Link>
 
             <button
               type="button"
