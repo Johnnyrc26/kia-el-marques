@@ -1411,8 +1411,8 @@ export default function OficinaVirtualPage() {
               <div className="of-form-row">
                 <select className="of-select" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)}>
                   <option value="superadmin">Super Admin (Dirección)</option>
-                  <option value="administrativo">Administrativo (Isabel / Carla)</option>
-                  <option value="areas">Áreas · Servicio, Taller y Mantenimiento (Leonardo / Mauricio)</option>
+                  <option value="administrativo">Administrativo</option>
+                  <option value="areas">Áreas · Servicio, Taller y Mantenimiento</option>
                   <option value="advisor">Asesor Comercial</option>
                   <option value="team">Equipo General</option>
                 </select>
@@ -1455,7 +1455,7 @@ export default function OficinaVirtualPage() {
                       <td>
                         <select
                           className="of-select"
-                          style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                          style={{ width: 'auto', padding: '6px 34px 6px 10px', fontSize: 12 }}
                           value={u.role}
                           onChange={(e) => handleQuickRoleChange(u, e.target.value)}
                         >
