@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import {
   ADVISORS,
-  INVENTORY_SEMAPHORE,
   resolveOfficeUserFromRequest,
 } from '@/lib/oficina-auth';
+import { getLiveInventorySemaphore } from '@/lib/oficina-inventory';
 import { getOfficePool } from '@/lib/oficina-db';
 import { getLeads } from '@/lib/leadsStorage';
 
@@ -71,18 +71,21 @@ export async function GET(req: Request) {
 
   const pool = getOfficePool();
 
-  // 1. Muro de Gerencia (visible para todos en @kiaelmarques.com)
-  const postsRes = await pool.query(
-    `SELECT id, author_email, author_name, category, title, body, pinned, created_at
-     FROM office_posts
-     ORDER BY pinned DESC, created_at DESC
-     LIMIT 200`,
-  );
+  // 1. Muro de Gerencia + Semáforo de Inventario en vivo (en paralelo)
+  const [postsRes, liveInventory] = await Promise.all([
+    pool.query(
+      `SELECT id, author_email, author_name, category, title, body, pinned, created_at
+       FROM office_posts
+       ORDER BY pinned DESC, created_at DESC
+       LIMIT 200`,
+    ),
+    getLiveInventorySemaphore(),
+  ]);
 
   const basePayload = {
     user,
     posts: postsRes.rows,
-    inventory: INVENTORY_SEMAPHORE,
+    inventory: liveInventory,
     quickLinks: [
       { label: 'Inventario Kia', desc: 'Disponibilidad, precios y proformas', url: 'https://inventario.kiaelmarques.com', badge: 'App' },
       { label: 'Recepción de Unidades', desc: 'Control de gandolas, fotos y novedades', url: 'https://recepcion.kiaelmarques.com', badge: 'App' },
