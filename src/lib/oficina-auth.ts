@@ -15,12 +15,11 @@ const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60; // 7 días
 
 export const SUPERADMIN_EMAILS = new Set([
   'johnny.rojas@kiaelmarques.com',
-]);
-
-export const ADMIN_EMAILS = new Set([
   'manuel.pimentel@kiaelmarques.com',
   'jorge.croquer@kiaelmarques.com',
 ]);
+
+export const ADMIN_EMAILS = new Set<string>([]);
 
 export const ADMIN_NAMES: Record<string, string> = {
   'johnny.rojas@kiaelmarques.com': 'Johnny Rojas',
@@ -175,6 +174,20 @@ export function verifyOfficePassword(email: string, password: string): boolean {
 }
 
 export function resolveAuthenticatedOfficeUser(req: Request): OfficeUser | null {
+  // 1. SSO centralizado de Google Workspace (Cloudflare Access / proxy interno de Jorge)
+  const ssoEmail =
+    req.headers.get('cf-access-authenticated-user-email') ||
+    (process.env.OFICINA_TRUST_SSO_HEADERS === 'true'
+      ? req.headers.get('x-forwarded-email') ||
+        req.headers.get('x-user-email') ||
+        req.headers.get('x-auth-request-email')
+      : null);
+  if (ssoEmail) {
+    const ssoUser = resolveUserFromEmail(ssoEmail);
+    if (ssoUser) return ssoUser;
+  }
+
+  // 2. Sesión propia firmada por cookie HttpOnly
   const token = extractCookieValue(req, SESSION_COOKIE_NAME);
   const emailFromCookie = verifySessionToken(token);
   if (emailFromCookie) {

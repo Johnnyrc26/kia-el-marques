@@ -85,8 +85,8 @@ const EVENT_TYPES = [
 
 const PREVIEW_ACCOUNTS = [
   { email: 'johnny.rojas@kiaelmarques.com', name: 'Johnny Rojas', role: 'Super Admin', initials: 'JR' },
-  { email: 'manuel.pimentel@kiaelmarques.com', name: 'Manuel Pimentel', role: 'Admin', initials: 'MP' },
-  { email: 'jorge.croquer@kiaelmarques.com', name: 'Jorge Croquer', role: 'Admin', initials: 'JC' },
+  { email: 'manuel.pimentel@kiaelmarques.com', name: 'Manuel Pimentel', role: 'Super Admin', initials: 'MP' },
+  { email: 'jorge.croquer@kiaelmarques.com', name: 'Jorge Croquer', role: 'Super Admin', initials: 'JC' },
   { email: 'gabriel.petit@kiaelmarques.com', name: 'Gabriel Petit', role: 'Asesor', initials: 'GP' },
   { email: 'homar.bonilla@kiaelmarques.com', name: 'Homar Bonilla', role: 'Asesor', initials: 'HB' },
   { email: 'heber.ibanez@kiaelmarques.com', name: 'Heber Ibáñez', role: 'Asesor', initials: 'HI' },

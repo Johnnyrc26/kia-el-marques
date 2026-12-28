@@ -354,7 +354,8 @@
   color: #05141F;
 }
 
-.of-tab-active {
+.of-tab-active,
+.of-tab-active:hover {
   background: #05141F;
   color: #FFFFFF;
   border-color: #05141F;
@@ -589,7 +590,8 @@
   cursor: pointer;
 }
 
-.of-topic-btn-active {
+.of-topic-btn-active,
+.of-topic-btn-active:hover {
   background: #05141F;
   color: #FFFFFF;
   border-color: #05141F;
