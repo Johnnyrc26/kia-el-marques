@@ -501,7 +501,7 @@ export async function GET(request: Request) {
   }
 
   const startedAt = Date.now();
-  const TIME_BUDGET_MS = 18500;
+  const TIME_BUDGET_MS = 7200;
 
   try {
     // 1. Obtener Page Access Token para leer DMs de Instagram
@@ -617,9 +617,9 @@ export async function GET(request: Request) {
     let nextUrl: string | null = baseConvUrl;
     let recentPages = 0;
     let untouchedStreak = 0;
-    const maxRecentPages = Object.keys(records).length > 200 ? 8 : 14;
+    const maxRecentPages = Object.keys(records).length > 100 ? 3 : 5;
 
-    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 4000) {
+    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 1500) {
       try {
         const dRes: Response = await fetch(nextUrl, { cache: 'no-store' });
         if (!dRes.ok) break;
@@ -665,7 +665,7 @@ export async function GET(request: Request) {
 
     // Fase B: Si queda tiempo en el presupuesto, seguir haciendo backfill hacia atrás para completar el histórico
     let backfillPages = 0;
-    while (!backfillComplete && backfillCursor && backfillPages < 10 && Date.now() - startedAt < TIME_BUDGET_MS) {
+    while (!backfillComplete && backfillCursor && backfillPages < 2 && Date.now() - startedAt < TIME_BUDGET_MS) {
       try {
         const bRes: Response = await fetch(backfillCursor, { cache: 'no-store' });
         if (!bRes.ok) break;
