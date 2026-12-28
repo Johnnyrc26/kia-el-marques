@@ -830,7 +830,7 @@ export async function GET(request: Request) {
           lastMessage: c.lastMessage,
           tags: c.tags,
         });
-      } else if (isRecent7d && c.botPaused && !/kiaelmarques\.com\/asesor\//i.test(c.lastMessage || '')) {
+      } else if (isRecent7d && c.botPaused && !/(kiaelmarques\.com\/asesor\/|puedes escribirle|por este enlace)/i.test(c.lastMessage || '')) {
         botAlerts.push({
           id: `paused_${c.id}`,
           username: c.username,

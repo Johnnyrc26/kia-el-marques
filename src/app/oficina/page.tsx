@@ -132,6 +132,34 @@ export default function OficinaVirtualPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+  const [hydratedNav, setHydratedNav] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedTab = sessionStorage.getItem('oficina_active_tab') as typeof activeTab | null;
+      const savedMode = sessionStorage.getItem('oficina_workspace_mode') as 'oficina' | 'bi' | null;
+      if (savedTab && ['muro', 'inventario', 'calendario', 'leads', 'admin_crm', 'admin_team'].includes(savedTab)) {
+        setActiveTab(savedTab);
+      }
+      if (savedMode === 'oficina' || savedMode === 'bi') {
+        setWorkspaceMode(savedMode);
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setHydratedNav(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedNav) return;
+    try {
+      sessionStorage.setItem('oficina_active_tab', activeTab);
+      sessionStorage.setItem('oficina_workspace_mode', workspaceMode);
+    } catch {
+      // ignore
+    }
+  }, [activeTab, workspaceMode, hydratedNav]);
   const [quickCitaType, setQuickCitaType] = useState<'cita' | 'entrega'>('cita');
   const [quickCitaDate, setQuickCitaDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quickCitaTime, setQuickCitaTime] = useState('10:00');
