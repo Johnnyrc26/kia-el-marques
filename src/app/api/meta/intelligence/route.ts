@@ -30,6 +30,13 @@ function getBlobStore() {
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 async function readCache(): Promise<{ timestamp: number; data: any } | null> {
   if (memoryCache && Date.now() - memoryCache.timestamp < CACHE_TTL_MS) {
     return memoryCache;
@@ -37,7 +44,7 @@ async function readCache(): Promise<{ timestamp: number; data: any } | null> {
   const store = getBlobStore();
   if (!store) return null;
   try {
-    const raw = await store.get(BLOB_KEY, { type: 'json' });
+    const raw = await withTimeout(store.get(BLOB_KEY, { type: 'json' }), 1500, null);
     if (raw && typeof raw === 'object' && raw.timestamp && Date.now() - raw.timestamp < CACHE_TTL_MS) {
       memoryCache = raw;
       return raw;
@@ -52,7 +59,7 @@ async function writeCache(data: any) {
   const store = getBlobStore();
   if (!store) return;
   try {
-    await store.setJSON(BLOB_KEY, entry);
+    await withTimeout(store.setJSON(BLOB_KEY, entry), 1500, undefined);
   } catch {}
 }
 
@@ -71,7 +78,7 @@ async function readDmIndex(): Promise<{
   const store = getBlobStore();
   if (store) {
     try {
-      const raw = await store.get(INDEX_BLOB_KEY, { type: 'json' });
+      const raw = await withTimeout(store.get(INDEX_BLOB_KEY, { type: 'json' }), 1500, null);
       if (raw && typeof raw === 'object' && raw.records) {
         memoryIndexState = {
           records: raw.records,
@@ -121,7 +128,7 @@ async function writeDmIndex(
   const store = getBlobStore();
   if (store) {
     try {
-      await store.setJSON(INDEX_BLOB_KEY, payload);
+      await withTimeout(store.setJSON(INDEX_BLOB_KEY, payload), 1500, undefined);
       return;
     } catch {}
   }
@@ -501,7 +508,7 @@ export async function GET(request: Request) {
   }
 
   const startedAt = Date.now();
-  const TIME_BUDGET_MS = 7200;
+  const TIME_BUDGET_MS = 5500;
 
   try {
     // 1. Obtener Page Access Token para leer DMs de Instagram
@@ -509,7 +516,7 @@ export async function GET(request: Request) {
     try {
       const pRes = await fetch(
         `https://graph.facebook.com/v21.0/${pageId}?fields=access_token&access_token=${encodeURIComponent(token)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store', signal: AbortSignal.timeout(2500) }
       );
       if (pRes.ok) {
         const pJson = await pRes.json();
@@ -530,22 +537,23 @@ export async function GET(request: Request) {
     let totalUnansweredPublic = 0;
     const unansweredLeads: Array<{ id: string; date: string; username: string; text: string; post: string }> = [];
 
-    const mediaRes = await fetch(
-      `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=8&access_token=${encodeURIComponent(token)}`,
-      { cache: 'no-store', signal: AbortSignal.timeout(3500) }
-    );
-    if (mediaRes.ok) {
-      const mediaJson = await mediaRes.json();
-      const posts: any[] = Array.isArray(mediaJson.data) ? mediaJson.data : [];
-      const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0).slice(0, 6);
+    try {
+      const mediaRes = await fetch(
+        `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=6&access_token=${encodeURIComponent(token)}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(2500) }
+      );
+      if (mediaRes.ok) {
+        const mediaJson = await mediaRes.json();
+        const posts: any[] = Array.isArray(mediaJson.data) ? mediaJson.data : [];
+        const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0).slice(0, 4);
 
-      await Promise.all(
-        postsWithComments.map(async (p) => {
-          try {
-            const cRes = await fetch(
-              `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=30&access_token=${encodeURIComponent(token)}`,
-              { cache: 'no-store', signal: AbortSignal.timeout(3500) }
-            );
+        await Promise.all(
+          postsWithComments.map(async (p) => {
+            try {
+              const cRes = await fetch(
+                `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=20&access_token=${encodeURIComponent(token)}`,
+                { cache: 'no-store', signal: AbortSignal.timeout(2500) }
+              );
             if (!cRes.ok) return;
             const cJson = await cRes.json();
             const list: any[] = Array.isArray(cJson.data) ? cJson.data : [];
@@ -603,7 +611,8 @@ export async function GET(request: Request) {
           } catch {}
         })
       );
-    }
+      }
+    } catch {}
 
     // 3. Cargar índice acumulativo de DMs desde Netlify Blobs y escanear novedades + backfill progresivo
     const indexState = await readDmIndex();
@@ -611,17 +620,17 @@ export async function GET(request: Request) {
     let backfillCursor = indexState.backfillCursor;
     let backfillComplete = indexState.backfillComplete;
 
-    const baseConvUrl = `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(12){from,message,created_time}&limit=25&access_token=${encodeURIComponent(pageToken)}`;
+    const baseConvUrl = `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(10){from,message,created_time}&limit=20&access_token=${encodeURIComponent(pageToken)}`;
 
     // Fase A: Escanear conversaciones más recientes hasta alcanzar conversaciones ya sin cambios
     let nextUrl: string | null = baseConvUrl;
     let recentPages = 0;
     let untouchedStreak = 0;
-    const maxRecentPages = Object.keys(records).length > 100 ? 3 : 5;
+    const maxRecentPages = Object.keys(records).length > 50 ? 2 : 3;
 
-    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 1500) {
+    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 1000) {
       try {
-        const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+        const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
         if (!dRes.ok) break;
         const dJson: any = await dRes.json();
         const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
@@ -665,9 +674,9 @@ export async function GET(request: Request) {
 
     // Fase B: Si queda tiempo en el presupuesto, seguir haciendo backfill hacia atrás para completar el histórico
     let backfillPages = 0;
-    while (!backfillComplete && backfillCursor && backfillPages < 2 && Date.now() - startedAt < TIME_BUDGET_MS) {
+    while (!backfillComplete && backfillCursor && backfillPages < 1 && Date.now() - startedAt < TIME_BUDGET_MS) {
       try {
-        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store', signal: AbortSignal.timeout(3500) });
+        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
         if (!bRes.ok) break;
         const bJson: any = await bRes.json();
         const convs: any[] = Array.isArray(bJson.data) ? bJson.data : [];
