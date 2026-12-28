@@ -56,9 +56,17 @@ function buildTags(initialUsd: number | null, lender: string, model: string, tex
 }
 
 export async function GET(req: Request) {
+  try {
   const user = resolveOfficeUserFromRequest(req);
   if (!user) {
     return NextResponse.json({ error: 'Acceso restringido a cuentas @kiaelmarques.com' }, { status: 401 });
+  }
+
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json(
+      { error: 'Falta configurar DATABASE_URL en las variables de entorno de Netlify.' },
+      { status: 500 },
+    );
   }
 
   const pool = getOfficePool();
@@ -276,4 +284,11 @@ export async function GET(req: Request) {
     },
     metaSummary,
   });
+  } catch (err: any) {
+    console.error('API /api/oficina/overview error:', err);
+    return NextResponse.json(
+      { error: err?.message || 'Error consultando base de datos en /api/oficina/overview' },
+      { status: 500 },
+    );
+  }
 }

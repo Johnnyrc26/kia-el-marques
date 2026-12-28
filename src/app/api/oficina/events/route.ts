@@ -5,19 +5,26 @@ import { getOfficePool } from '@/lib/oficina-db';
 const VALID_TYPES = new Set(['cita', 'entrega', 'guardia', 'vacaciones']);
 
 export async function GET(req: Request) {
-  const user = resolveOfficeUserFromRequest(req);
-  if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+  try {
+    const user = resolveOfficeUserFromRequest(req);
+    if (!user) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    if (!process.env.DATABASE_URL) {
+      return NextResponse.json({ events: [], error: 'Falta DATABASE_URL en Netlify' }, { status: 500 });
+    }
 
-  const pool = getOfficePool();
-  const res = await pool.query(
-    `SELECT id, creator_email, creator_name, title, event_type,
-            TO_CHAR(event_date, 'YYYY-MM-DD') AS event_date,
-            start_time, end_time, notes, created_at
-     FROM office_events
-     ORDER BY event_date ASC, start_time ASC
-     LIMIT 300`,
-  );
-  return NextResponse.json({ events: res.rows });
+    const pool = getOfficePool();
+    const res = await pool.query(
+      `SELECT id, creator_email, creator_name, title, event_type,
+              TO_CHAR(event_date, 'YYYY-MM-DD') AS event_date,
+              start_time, end_time, notes, created_at
+       FROM office_events
+       ORDER BY event_date ASC, start_time ASC
+       LIMIT 300`,
+    );
+    return NextResponse.json({ events: res.rows });
+  } catch (err: any) {
+    return NextResponse.json({ events: [], error: err?.message || 'Error cargando eventos' }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
