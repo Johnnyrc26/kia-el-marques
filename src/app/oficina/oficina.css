@@ -433,6 +433,12 @@
   border-color: #05141F;
 }
 
+.of-textarea {
+  resize: vertical;
+  max-width: 100%;
+  min-height: 92px;
+}
+
 .of-btn-primary {
   background: #05141F;
   color: #FFFFFF;
