@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CentroControlBIView } from '@/components/oficina/CentroControlBIView';
 import './oficina.css';
 
 interface OfficePost {
@@ -118,6 +119,8 @@ function formatWaLink(phone: string, name: string): string {
 export default function OficinaVirtualPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [sessionUser, setSessionUser] = useState<OverviewData['user'] | null>(null);
+  const [adminKey, setAdminKey] = useState<string>('');
+  const [workspaceMode, setWorkspaceMode] = useState<'oficina' | 'bi'>('oficina');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginErr, setLoginErr] = useState('');
@@ -176,6 +179,9 @@ export default function OficinaVirtualPage() {
       .then((json) => {
         if (json?.authenticated && json?.user) {
           setSessionUser(json.user);
+          if (json?.canAccessAdmin && json?.adminKey) {
+            setAdminKey(json.adminKey);
+          }
         }
       })
       .catch(() => {})
@@ -198,6 +204,12 @@ export default function OficinaVirtualPage() {
         return;
       }
       setSessionUser(json.user);
+      if (json?.canAccessAdmin && json?.adminKey) {
+        setAdminKey(json.adminKey);
+      } else {
+        setAdminKey('');
+        setWorkspaceMode('oficina');
+      }
       setPreviewEmail(null);
       setLoginPass('');
     } catch {
@@ -211,6 +223,8 @@ export default function OficinaVirtualPage() {
     await fetch('/api/oficina/auth', { method: 'DELETE' }).catch(() => {});
     if (typeof window !== 'undefined') sessionStorage.removeItem('kia_admin_pass');
     setSessionUser(null);
+    setAdminKey('');
+    setWorkspaceMode('oficina');
     setPreviewEmail(null);
     setData(null);
     setEvents([]);
@@ -509,26 +523,53 @@ export default function OficinaVirtualPage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             {isSuper && (
-              <a
-                href="/admin"
+              <div
                 style={{
                   display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 14px',
-                  borderRadius: '9px',
-                  background: '#05141F',
-                  color: '#ffffff',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: '#e2e8f0',
+                  borderRadius: '10px',
+                  padding: '3px',
+                  gap: '3px',
                 }}
               >
-                ⚡ Panel Admin BI →
-              </a>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode('oficina')}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: workspaceMode === 'oficina' ? '#05141F' : 'transparent',
+                    color: workspaceMode === 'oficina' ? '#ffffff' : '#334155',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🏢 Oficina Virtual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewEmail(null);
+                    setWorkspaceMode('bi');
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: workspaceMode === 'bi' ? '#05141F' : 'transparent',
+                    color: workspaceMode === 'bi' ? '#ffffff' : '#334155',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ⚡ Centro de Control BI
+                </button>
+              </div>
             )}
 
             <div className="of-role-wrap">
@@ -591,6 +632,10 @@ export default function OficinaVirtualPage() {
       </header>
 
       <main className="of-main">
+        {isSuper && workspaceMode === 'bi' ? (
+          <CentroControlBIView adminKey={adminKey} />
+        ) : (
+          <>
         {error && <div className="of-card" style={{ borderColor: '#FCA5A5', color: '#991B1B' }}>{error}</div>}
 
         {/* ACCESOS DIRECTOS */}
@@ -1168,6 +1213,8 @@ export default function OficinaVirtualPage() {
               ))}
             </div>
           </section>
+        )}
+          </>
         )}
       </main>
 
