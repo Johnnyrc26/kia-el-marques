@@ -132,6 +132,7 @@ export default function OficinaVirtualPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+  const [quickCitaType, setQuickCitaType] = useState<'cita' | 'entrega'>('cita');
   const [quickCitaDate, setQuickCitaDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quickCitaTime, setQuickCitaTime] = useState('10:00');
   const [quickCitaSaved, setQuickCitaSaved] = useState(false);
@@ -1303,8 +1304,8 @@ export default function OficinaVirtualPage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              title: `Cita: ${openLead.name || '@' + openLead.username}${openLead.model ? ' · ' + openLead.model : ''}`,
-              event_type: 'cita',
+              title: `${quickCitaType === 'entrega' ? 'Entrega' : 'Cita'}: ${openLead.name || '@' + openLead.username}${openLead.model ? ' · ' + openLead.model : ''}`,
+              event_type: quickCitaType,
               event_date: quickCitaDate,
               start_time: quickCitaTime,
               end_time: quickCitaTime,
@@ -1384,13 +1385,35 @@ export default function OficinaVirtualPage() {
                 )}
 
                 <form onSubmit={handleQuickCita} style={{ borderTop: '1px solid #E2E8F0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div className="of-quick-kicker">Agendar cita en showroom</div>
+                  <div className="of-quick-kicker">Agendar en Calendario</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => setQuickCitaType('cita')}
+                      className={`of-topic-btn ${quickCitaType === 'cita' ? 'of-topic-btn-active' : ''}`}
+                      style={{ padding: '5px 8px', fontSize: 11 }}
+                    >
+                      Cita showroom
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuickCitaType('entrega')}
+                      className={`of-topic-btn ${quickCitaType === 'entrega' ? 'of-topic-btn-active' : ''}`}
+                      style={{ padding: '5px 8px', fontSize: 11 }}
+                    >
+                      Fecha entrega
+                    </button>
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <input className="of-input" style={{ padding: '6px 8px', fontSize: 12 }} type="date" value={quickCitaDate} onChange={(e) => setQuickCitaDate(e.target.value)} required />
                     <input className="of-input" style={{ padding: '6px 8px', fontSize: 12 }} type="time" value={quickCitaTime} onChange={(e) => setQuickCitaTime(e.target.value)} required />
                   </div>
                   <button type="submit" className="of-btn-primary" style={{ padding: '8px 12px', fontSize: 12 }}>
-                    {quickCitaSaved ? '✓ Cita guardada en Calendario' : 'Agendar cita'}
+                    {quickCitaSaved
+                      ? `✓ ${quickCitaType === 'entrega' ? 'Entrega' : 'Cita'} guardada en Calendario`
+                      : quickCitaType === 'entrega'
+                        ? 'Agendar entrega'
+                        : 'Agendar cita'}
                   </button>
                 </form>
               </aside>
