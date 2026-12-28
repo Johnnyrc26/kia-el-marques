@@ -508,23 +508,10 @@ export async function GET(request: Request) {
   }
 
   const startedAt = Date.now();
-  const TIME_BUDGET_MS = 5500;
+  const TIME_BUDGET_MS = 7500;
 
   try {
-    // 1. Obtener Page Access Token para leer DMs de Instagram
-    let pageToken = token;
-    try {
-      const pRes = await fetch(
-        `https://graph.facebook.com/v21.0/${pageId}?fields=access_token&access_token=${encodeURIComponent(token)}`,
-        { cache: 'no-store', signal: AbortSignal.timeout(2500) }
-      );
-      if (pRes.ok) {
-        const pJson = await pRes.json();
-        if (pJson.access_token) pageToken = pJson.access_token;
-      }
-    } catch {}
-
-    // 2. Comentarios de publicaciones
+    // 1 y 2 en paralelo: Page Access Token + Índice DM + Comentarios de publicaciones
     const commentIntents: Record<string, number> = {
       Precio: 0,
       Información: 0,
@@ -537,23 +524,40 @@ export async function GET(request: Request) {
     let totalUnansweredPublic = 0;
     const unansweredLeads: Array<{ id: string; date: string; username: string; text: string; post: string }> = [];
 
-    try {
-      const mediaRes = await fetch(
-        `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=6&access_token=${encodeURIComponent(token)}`,
-        { cache: 'no-store', signal: AbortSignal.timeout(2500) }
-      );
-      if (mediaRes.ok) {
-        const mediaJson = await mediaRes.json();
-        const posts: any[] = Array.isArray(mediaJson.data) ? mediaJson.data : [];
-        const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0).slice(0, 4);
+    const pageTokenPromise = (async () => {
+      try {
+        const pRes = await fetch(
+          `https://graph.facebook.com/v21.0/${pageId}?fields=access_token&access_token=${encodeURIComponent(token)}`,
+          { cache: 'no-store', signal: AbortSignal.timeout(2500) }
+        );
+        if (pRes.ok) {
+          const pJson = await pRes.json();
+          if (pJson.access_token) return String(pJson.access_token);
+        }
+      } catch {}
+      return token;
+    })();
 
-        await Promise.all(
-          postsWithComments.map(async (p) => {
-            try {
-              const cRes = await fetch(
-                `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=20&access_token=${encodeURIComponent(token)}`,
-                { cache: 'no-store', signal: AbortSignal.timeout(2500) }
-              );
+    const indexPromise = readDmIndex();
+
+    const commentsPromise = (async () => {
+      try {
+        const mediaRes = await fetch(
+          `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=6&access_token=${encodeURIComponent(token)}`,
+          { cache: 'no-store', signal: AbortSignal.timeout(2500) }
+        );
+        if (mediaRes.ok) {
+          const mediaJson = await mediaRes.json();
+          const posts: any[] = Array.isArray(mediaJson.data) ? mediaJson.data : [];
+          const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0).slice(0, 4);
+
+          await Promise.all(
+            postsWithComments.map(async (p) => {
+              try {
+                const cRes = await fetch(
+                  `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=20&access_token=${encodeURIComponent(token)}`,
+                  { cache: 'no-store', signal: AbortSignal.timeout(2500) }
+                );
             if (!cRes.ok) return;
             const cJson = await cRes.json();
             const list: any[] = Array.isArray(cJson.data) ? cJson.data : [];
@@ -608,14 +612,14 @@ export async function GET(request: Request) {
                 }
               }
             }
-          } catch {}
-        })
-      );
-      }
-    } catch {}
+            } catch {}
+          })
+        );
+        }
+      } catch {}
+    })();
 
-    // 3. Cargar índice acumulativo de DMs desde Netlify Blobs y escanear novedades + backfill progresivo
-    const indexState = await readDmIndex();
+    const [pageToken, indexState] = await Promise.all([pageTokenPromise, indexPromise, commentsPromise]);
     const records = indexState.records;
     let backfillCursor = indexState.backfillCursor;
     let backfillComplete = indexState.backfillComplete;
@@ -628,7 +632,7 @@ export async function GET(request: Request) {
     let untouchedStreak = 0;
     const maxRecentPages = Object.keys(records).length > 50 ? 2 : 3;
 
-    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 1000) {
+    while (nextUrl && recentPages < maxRecentPages && (recentPages === 0 || Date.now() - startedAt < TIME_BUDGET_MS - 1000)) {
       try {
         const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
         if (!dRes.ok) break;
