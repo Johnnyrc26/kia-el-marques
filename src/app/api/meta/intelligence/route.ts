@@ -531,20 +531,20 @@ export async function GET(request: Request) {
     const unansweredLeads: Array<{ id: string; date: string; username: string; text: string; post: string }> = [];
 
     const mediaRes = await fetch(
-      `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=30&access_token=${encodeURIComponent(token)}`,
-      { cache: 'no-store' }
+      `https://graph.facebook.com/v21.0/${igId}/media?fields=id,caption,timestamp,comments_count&limit=8&access_token=${encodeURIComponent(token)}`,
+      { cache: 'no-store', signal: AbortSignal.timeout(3500) }
     );
     if (mediaRes.ok) {
       const mediaJson = await mediaRes.json();
       const posts: any[] = Array.isArray(mediaJson.data) ? mediaJson.data : [];
-      const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0);
+      const postsWithComments = posts.filter((p) => Number(p.comments_count || 0) > 0).slice(0, 6);
 
       await Promise.all(
         postsWithComments.map(async (p) => {
           try {
             const cRes = await fetch(
-              `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=100&access_token=${encodeURIComponent(token)}`,
-              { cache: 'no-store' }
+              `https://graph.facebook.com/v21.0/${p.id}/comments?fields=id,text,username,timestamp,replies{id,username,text}&limit=30&access_token=${encodeURIComponent(token)}`,
+              { cache: 'no-store', signal: AbortSignal.timeout(3500) }
             );
             if (!cRes.ok) return;
             const cJson = await cRes.json();
@@ -621,7 +621,7 @@ export async function GET(request: Request) {
 
     while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 1500) {
       try {
-        const dRes: Response = await fetch(nextUrl, { cache: 'no-store' });
+        const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
         if (!dRes.ok) break;
         const dJson: any = await dRes.json();
         const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
@@ -667,7 +667,7 @@ export async function GET(request: Request) {
     let backfillPages = 0;
     while (!backfillComplete && backfillCursor && backfillPages < 2 && Date.now() - startedAt < TIME_BUDGET_MS) {
       try {
-        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store' });
+        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store', signal: AbortSignal.timeout(3500) });
         if (!bRes.ok) break;
         const bJson: any = await bRes.json();
         const convs: any[] = Array.isArray(bJson.data) ? bJson.data : [];
