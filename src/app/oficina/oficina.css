@@ -511,6 +511,29 @@
 .of-pill-green { background: #DCFCE7; color: #166534; }
 .of-pill-amber { background: #FEF3C7; color: #92400E; }
 .of-pill-sky { background: #E0F2FE; color: #075985; }
+.of-pill-red { background: #FEE2E2; color: #991B1B; }
+.of-pill-purple { background: #F3E8FF; color: #6B21A8; }
+
+/* Wall post category container accents */
+.of-post-importante {
+  border-left: 4px solid #DC2626;
+  background: linear-gradient(90deg, #FEF2F2 0%, #FFFFFF 32%);
+}
+
+.of-post-inventario {
+  border-left: 4px solid #7C3AED;
+  background: linear-gradient(90deg, #F5F3FF 0%, #FFFFFF 32%);
+}
+
+.of-post-bancos {
+  border-left: 4px solid #0284C7;
+  background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 32%);
+}
+
+.of-post-general {
+  border-left: 1px solid #DCE3EC;
+  background: #FFFFFF;
+}
 
 .of-post-title {
   font-size: 16px;

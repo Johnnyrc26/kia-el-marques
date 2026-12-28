@@ -730,12 +730,24 @@ export default function OficinaVirtualPage() {
                 </form>
               )}
 
-              {data.posts.map((post) => (
-                <article key={post.id} className="of-card">
+              {data.posts.map((post) => {
+                const catKey = (post.category || 'general').toLowerCase();
+                const cardCls =
+                  catKey === 'importante' ? 'of-post-importante'
+                  : catKey === 'inventario' ? 'of-post-inventario'
+                  : catKey === 'bancos' ? 'of-post-bancos'
+                  : 'of-post-general';
+                const pillCls =
+                  catKey === 'importante' ? 'of-pill-red'
+                  : catKey === 'inventario' ? 'of-pill-purple'
+                  : catKey === 'bancos' ? 'of-pill-sky'
+                  : 'of-pill-gray';
+                return (
+                <article key={post.id} className={`of-card ${cardCls}`}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                     <div className="of-post-meta">
                       {post.pinned && <span className="of-pill of-pill-dark">Fijado</span>}
-                      <span className="of-pill of-pill-gray">{post.category}</span>
+                      <span className={`of-pill ${pillCls}`}>{post.category}</span>
                       <span>
                         {post.author_name} · {new Date(post.created_at).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       </span>
@@ -749,7 +761,8 @@ export default function OficinaVirtualPage() {
                   <h3 className="of-post-title">{post.title}</h3>
                   <p className="of-post-body">{post.body}</p>
                 </article>
-              ))}
+                );
+              })}
             </div>
 
             <div className="of-col-stack">
