@@ -52,7 +52,7 @@ interface AdvisorSummary {
 }
 
 interface OverviewData {
-  user: { email: string; name: string; role: 'superadmin' | 'admin' | 'advisor' | 'team'; advisorSlug: string | null };
+  user: { email: string; name: string; role: 'superadmin' | 'admin' | 'advisor' | 'administrativo' | 'areas' | 'team'; advisorSlug: string | null };
   posts: OfficePost[];
   inventory: InventoryItem[];
   advisors: Array<{ slug: string; name: string; url: string }>;
@@ -90,6 +90,10 @@ const PREVIEW_ACCOUNTS = [
   { email: 'gabriel.petit@kiaelmarques.com', name: 'Gabriel Petit', role: 'Asesor', initials: 'GP' },
   { email: 'homar.bonilla@kiaelmarques.com', name: 'Homar Bonilla', role: 'Asesor', initials: 'HB' },
   { email: 'heber.ibanez@kiaelmarques.com', name: 'Heber Ibáñez', role: 'Asesor', initials: 'HI' },
+  { email: 'isabel@kiaelmarques.com', name: 'Isabel', role: 'Administrativo', initials: 'IS' },
+  { email: 'carla@kiaelmarques.com', name: 'Carla', role: 'Administrativo', initials: 'CA' },
+  { email: 'leonardo@kiaelmarques.com', name: 'Leonardo', role: 'Áreas (Servicio/Taller)', initials: 'LE' },
+  { email: 'mauricio@kiaelmarques.com', name: 'Mauricio', role: 'Áreas (Servicio/Taller)', initials: 'MA' },
   { email: 'equipo@kiaelmarques.com', name: 'Equipo General', role: 'Equipo', initials: 'EQ' },
 ];
 
@@ -131,14 +135,21 @@ export default function OficinaVirtualPage() {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+  const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team' | 'admin_users'>('muro');
+  const [officeUsers, setOfficeUsers] = useState<Array<{ email: string; name: string; role: string; advisor_slug: string | null }>>([]);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserRole, setNewUserRole] = useState('administrativo');
+  const [newUserSlug, setNewUserSlug] = useState('');
+  const [savingUser, setSavingUser] = useState(false);
+  const [userMsg, setUserMsg] = useState<string | null>(null);
   const [hydratedNav, setHydratedNav] = useState(false);
 
   useEffect(() => {
     try {
       const savedTab = sessionStorage.getItem('oficina_active_tab') as typeof activeTab | null;
       const savedMode = sessionStorage.getItem('oficina_workspace_mode') as 'oficina' | 'bi' | null;
-      if (savedTab && ['muro', 'inventario', 'calendario', 'leads', 'admin_crm', 'admin_team'].includes(savedTab)) {
+      if (savedTab && ['muro', 'inventario', 'calendario', 'leads', 'admin_crm', 'admin_team', 'admin_users'].includes(savedTab)) {
         setActiveTab(savedTab);
       }
       if (savedMode === 'oficina' || savedMode === 'bi') {
@@ -355,6 +366,63 @@ export default function OficinaVirtualPage() {
     });
     await loadEvents();
   };
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const res = await fetch('/api/oficina/users', { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok) setOfficeUsers(json.users || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingUser(true);
+    setUserMsg(null);
+    try {
+      const res = await fetch('/api/oficina/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: newUserEmail,
+          name: newUserName,
+          role: newUserRole,
+          advisor_slug: newUserRole === 'advisor' ? newUserSlug || null : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setUserMsg(json.error || 'Error guardando usuario');
+      } else {
+        setNewUserEmail('');
+        setNewUserName('');
+        setUserMsg('✓ Usuario guardado');
+        await loadUsers();
+      }
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleQuickRoleChange = async (u: { email: string; name: string; advisor_slug: string | null }, role: string) => {
+    await fetch('/api/oficina/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: u.email, name: u.name, role, advisor_slug: role === 'advisor' ? u.advisor_slug : null }),
+    });
+    await loadUsers();
+  };
+
+  const handleDeleteUser = async (email: string) => {
+    await fetch(`/api/oficina/users?email=${encodeURIComponent(email)}`, { method: 'DELETE' });
+    await loadUsers();
+  };
+
+  useEffect(() => {
+    if (isSuper) loadUsers();
+  }, [isSuper, loadUsers]);
 
   const filteredPosts = useMemo(() => {
     const list = data?.posts || [];
@@ -578,7 +646,7 @@ export default function OficinaVirtualPage() {
           </div>
 
           <div className="of-topbar-right">
-            {isSuper && (
+            {effectiveRole === 'superadmin' && (
               <div className="of-mode-switch">
                 <button
                   type="button"
@@ -744,6 +812,11 @@ export default function OficinaVirtualPage() {
               <button onClick={() => setActiveTab('admin_team')} className={`of-tab ${activeTab === 'admin_team' ? 'of-tab-active' : ''}`}>
                 Asignaciones por Asesor
               </button>
+              {effectiveRole === 'superadmin' && (
+                <button onClick={() => setActiveTab('admin_users')} className={`of-tab ${activeTab === 'admin_users' ? 'of-tab-active' : ''}`}>
+                  Usuarios ({officeUsers.length})
+                </button>
+              )}
             </>
           )}
         </nav>
@@ -1318,6 +1391,96 @@ export default function OficinaVirtualPage() {
             </div>
           </section>
         )}
+        {/* TAB GESTOR DE USUARIOS (EXCLUSIVO SUPER ADMIN) */}
+        {data && effectiveRole === 'superadmin' && activeTab === 'admin_users' && (
+          <section className="of-card of-col-stack">
+            <div className="of-section-head" style={{ marginBottom: 0 }}>
+              <div>
+                <h2 className="of-h2">Gestor de Usuarios y Roles</h2>
+                <div className="of-muted">Solo cuentas corporativas @kiaelmarques.com (Google Workspace). Cambia roles sin tocar código.</div>
+              </div>
+              <span className="of-pill of-pill-dark">{officeUsers.length} usuarios</span>
+            </div>
+
+            <form onSubmit={handleSaveUser} className="of-card of-form" style={{ background: '#F8FAFC' }}>
+              <div className="of-quick-kicker">Agregar o actualizar usuario @kiaelmarques.com</div>
+              <div className="of-form-row">
+                <input className="of-input" type="text" placeholder="Nombre completo (ej. Isabel...)" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} required />
+                <input className="of-input" type="email" placeholder="correo@kiaelmarques.com" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} required />
+              </div>
+              <div className="of-form-row">
+                <select className="of-select" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)}>
+                  <option value="superadmin">Super Admin (Dirección)</option>
+                  <option value="administrativo">Administrativo (Isabel / Carla)</option>
+                  <option value="areas">Áreas · Servicio, Taller y Mantenimiento (Leonardo / Mauricio)</option>
+                  <option value="advisor">Asesor Comercial</option>
+                  <option value="team">Equipo General</option>
+                </select>
+                {newUserRole === 'advisor' ? (
+                  <select className="of-select" value={newUserSlug} onChange={(e) => setNewUserSlug(e.target.value)}>
+                    <option value="">Vincular perfil asesor...</option>
+                    {data.advisors.map((a) => (
+                      <option key={a.slug} value={a.slug}>{a.name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <button type="submit" disabled={savingUser} className="of-btn-primary">
+                    {savingUser ? 'Guardando...' : 'Guardar usuario'}
+                  </button>
+                )}
+              </div>
+              {newUserRole === 'advisor' && (
+                <button type="submit" disabled={savingUser} className="of-btn-primary" style={{ alignSelf: 'flex-end' }}>
+                  {savingUser ? 'Guardando...' : 'Guardar asesor'}
+                </button>
+              )}
+              {userMsg && <div className="of-muted" style={{ fontWeight: 700, color: '#05141F' }}>{userMsg}</div>}
+            </form>
+
+            <div className="of-table-wrap">
+              <table className="of-table">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Correo Workspace</th>
+                    <th>Rol</th>
+                    <th>Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {officeUsers.map((u) => (
+                    <tr key={u.email}>
+                      <td><strong>{u.name}</strong></td>
+                      <td style={{ fontFamily: 'monospace' }}>{u.email}</td>
+                      <td>
+                        <select
+                          className="of-select"
+                          style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                          value={u.role}
+                          onChange={(e) => handleQuickRoleChange(u, e.target.value)}
+                        >
+                          <option value="superadmin">Super Admin</option>
+                          <option value="administrativo">Administrativo</option>
+                          <option value="areas">Áreas (Servicio/Taller)</option>
+                          <option value="advisor">Asesor Comercial</option>
+                          <option value="team">Equipo General</option>
+                        </select>
+                      </td>
+                      <td>
+                        {u.email !== sessionUser?.email && (
+                          <button type="button" onClick={() => handleDeleteUser(u.email)} className="of-btn-outline" style={{ padding: '4px 8px', fontSize: 11 }}>
+                            Eliminar
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
           </>
         )}
       </main>

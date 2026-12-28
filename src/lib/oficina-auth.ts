@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 
-export type OfficeRole = 'superadmin' | 'admin' | 'advisor' | 'team';
+export type OfficeRole = 'superadmin' | 'admin' | 'advisor' | 'administrativo' | 'areas' | 'team';
 
 export interface OfficeUser {
   email: string;
@@ -20,6 +20,16 @@ export const SUPERADMIN_EMAILS = new Set([
 ]);
 
 export const ADMIN_EMAILS = new Set<string>([]);
+
+export const ADMINISTRATIVO_EMAILS = new Set([
+  'isabel@kiaelmarques.com',
+  'carla@kiaelmarques.com',
+]);
+
+export const AREAS_EMAILS = new Set([
+  'leonardo@kiaelmarques.com',
+  'mauricio@kiaelmarques.com',
+]);
 
 export const ADMIN_NAMES: Record<string, string> = {
   'johnny.rojas@kiaelmarques.com': 'Johnny Rojas',
@@ -83,6 +93,16 @@ export function resolveUserFromEmail(rawEmail: string | null | undefined): Offic
       role: 'admin',
       advisorSlug: null,
     };
+  }
+
+  if (ADMINISTRATIVO_EMAILS.has(email)) {
+    const localPart = email.split('@')[0].replace(/[._-]+/g, ' ');
+    return { email, name: localPart.replace(/\b\w/g, (c) => c.toUpperCase()), role: 'administrativo', advisorSlug: null };
+  }
+
+  if (AREAS_EMAILS.has(email)) {
+    const localPart = email.split('@')[0].replace(/[._-]+/g, ' ');
+    return { email, name: localPart.replace(/\b\w/g, (c) => c.toUpperCase()), role: 'areas', advisorSlug: null };
   }
 
   const adv = ADVISORS.find((a) => a.email.toLowerCase() === email);
