@@ -383,107 +383,196 @@ export function SegmentacionLeadsView({ metaIntel, loading, onRefresh }: Segment
         </div>
       </div>
 
-      {/* Tabla de Leads */}
-      <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-            <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#475569' }}>
-                <th style={{ padding: '11px 12px', width: '40px' }}>#</th>
-                <th style={{ padding: '11px 12px' }}>Nombre / Usuario IG</th>
-                <th style={{ padding: '11px 12px' }}>WhatsApp</th>
-                <th style={{ padding: '11px 12px' }}>Monto / Tópicos</th>
-                <th style={{ padding: '11px 12px' }}>Acción</th>
-                <th style={{ padding: '11px 12px' }}>Extracto de Conversación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((lead, idx) => (
-                <tr key={lead.id} style={{ borderBottom: '1px solid #f1f5f9', verticalAlign: 'top' }}>
-                  <td style={{ padding: '12px', color: '#94a3b8', fontWeight: 700 }}>{idx + 1}</td>
-                  <td style={{ padding: '12px', minWidth: '170px' }}>
-                    {lead.name && (
-                      <div style={{ fontWeight: 800, color: '#05141F', fontSize: '13px' }}>{lead.name}</div>
-                    )}
-                    <div style={{ color: '#2563EB', fontWeight: 700, fontSize: '12px' }}>@{lead.username}</div>
-                    {lead.updated && (
-                      <div style={{ fontSize: '10.5px', color: '#94a3b8', marginTop: '2px' }}>
-                        {new Date(lead.updated).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' })}{' '}
-                        {new Date(lead.updated).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px', whiteSpace: 'nowrap', fontFamily: 'ui-monospace, monospace', fontWeight: 700, color: lead.phone ? '#0f172a' : '#cbd5e1' }}>
-                    {lead.phone || '—'}
-                  </td>
-                  <td style={{ padding: '12px', minWidth: '190px' }}>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                      {lead.amt !== null && (
-                        <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: '#05141F', color: '#fff', fontFamily: 'ui-monospace, monospace' }}>
-                          ${lead.amt.toLocaleString('en-US')}
-                        </span>
-                      )}
-                      {lead.tags.map((t) => {
-                        const style = TAG_LABELS[t] || { label: t, bg: '#f1f5f9', fg: '#334155' };
-                        return (
-                          <span
-                            key={t}
-                            style={{
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              padding: '2px 7px',
-                              borderRadius: '6px',
-                              background: style.bg,
-                              color: style.fg,
-                            }}
-                          >
-                            {style.label}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </td>
-                  <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
-                    <a
-                      href={buildWaHandoffUrl(lead)}
-                      target="_blank"
-                      rel="noopener noreferrer"
+      {/* Lista de Leads (Diseño compacto tipo CRM sin scroll horizontal) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {filtered.map((lead, idx) => (
+          <div
+            key={lead.id}
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              border: '1px solid #e2e8f0',
+              padding: '14px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              boxShadow: '0 1px 2px rgba(5, 20, 31, 0.03)',
+            }}
+          >
+            {/* Fila superior: identidad + teléfono + presupuesto + botón asesor */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
+                <span
+                  style={{
+                    minWidth: '24px',
+                    height: '24px',
+                    borderRadius: '6px',
+                    background: '#f1f5f9',
+                    color: '#64748b',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '0 6px',
+                  }}
+                >
+                  {idx + 1}
+                </span>
+
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+                  {lead.name && (
+                    <span style={{ fontWeight: 800, color: '#05141F', fontSize: '14px' }}>{lead.name}</span>
+                  )}
+                  <span style={{ color: '#2563EB', fontWeight: 700, fontSize: '12.5px' }}>@{lead.username}</span>
+                </div>
+
+                {lead.phone && (
+                  <span
+                    style={{
+                      fontFamily: 'ui-monospace, monospace',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      color: '#0f172a',
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '7px',
+                      padding: '2px 8px',
+                    }}
+                  >
+                    {lead.phone}
+                  </span>
+                )}
+
+                {lead.updated && (
+                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                    {new Date(lead.updated).toLocaleDateString('es-VE', { day: '2-digit', month: 'short' })}{' '}
+                    · {new Date(lead.updated).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {lead.amt !== null && (
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      padding: '4px 10px',
+                      borderRadius: '7px',
+                      background: '#05141F',
+                      color: '#ffffff',
+                      fontFamily: 'ui-monospace, monospace',
+                    }}
+                  >
+                    ${lead.amt.toLocaleString('en-US')}
+                  </span>
+                )}
+
+                <a
+                  href={buildWaHandoffUrl(lead)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    background: '#16a34a',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <Send size={12} /> Pasar a asesor ↗
+                </a>
+              </div>
+            </div>
+
+            {/* Fila media: tópicos + asesor detectado */}
+            {(lead.tags.length > 0 || lead.advisorAssigned) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px' }}>
+                {lead.tags.map((t) => {
+                  const style = TAG_LABELS[t] || { label: t, bg: '#f1f5f9', fg: '#334155' };
+                  return (
+                    <span
+                      key={t}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        padding: '6px 11px',
-                        borderRadius: '8px',
-                        background: '#16a34a',
-                        color: '#fff',
-                        fontSize: '11.5px',
+                        fontSize: '11px',
                         fontWeight: 700,
-                        textDecoration: 'none',
+                        padding: '2px 8px',
+                        borderRadius: '6px',
+                        background: style.bg,
+                        color: style.fg,
                       }}
                     >
-                      <Send size={12} /> Pasar a asesor ↗
-                    </a>
-                    {lead.advisorAssigned && (
-                      <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
-                        Ya derivado: <strong>{lead.advisorAssigned}</strong>
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px', color: '#475569', maxWidth: '340px', lineHeight: 1.4 }}>
-                    {lead.snippet || '—'}
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>
-                    {loading ? 'Escaneando conversaciones de Instagram en vivo...' : 'No hay leads que coincidan con este filtro.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                      {style.label}
+                    </span>
+                  );
+                })}
+                {lead.advisorAssigned && (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                      background: '#f1f5f9',
+                      color: '#475569',
+                      marginLeft: 'auto',
+                    }}
+                  >
+                    Derivado a: {lead.advisorAssigned}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Fila inferior: extracto compacto */}
+            {lead.snippet && (
+              <div
+                style={{
+                  fontSize: '12.5px',
+                  color: '#475569',
+                  lineHeight: 1.45,
+                  background: '#f8fafc',
+                  borderRadius: '8px',
+                  padding: '8px 11px',
+                  borderLeft: '3px solid #cbd5e1',
+                }}
+              >
+                {lead.snippet}
+              </div>
+            )}
+          </div>
+        ))}
+
+        {filtered.length === 0 && (
+          <div
+            style={{
+              background: '#fff',
+              borderRadius: '12px',
+              border: '1px solid #e2e8f0',
+              padding: '32px',
+              textAlign: 'center',
+              color: '#94a3b8',
+              fontSize: '13px',
+            }}
+          >
+            {loading ? 'Escaneando conversaciones de Instagram en vivo...' : 'No hay leads que coincidan con este filtro.'}
+          </div>
+        )}
       </div>
     </div>
   );

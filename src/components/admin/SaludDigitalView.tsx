@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Activity,
   RefreshCw,
@@ -121,8 +121,9 @@ export function SaludDigitalView({
       .sort((a, b) => b.total - a.total);
   }, [leads, dmByAdvisor]);
 
-  const minDmAdvisor = advisorRows.reduce((min, r) => (r.dm < min.dm ? r : min), advisorRows[0] || { name: '-', dm: 0 });
-  const maxDmAdvisor = advisorRows.reduce((max, r) => (r.dm > max.dm ? r : max), advisorRows[0] || { name: '-', dm: 0 });
+  const rotatingAdvisors = advisorRows.filter((r) => r.name !== 'Carlos Arias');
+  const minDmAdvisor = rotatingAdvisors.reduce((min, r) => (r.dm < min.dm ? r : min), rotatingAdvisors[0] || { name: '-', dm: 0 });
+  const maxDmAdvisor = rotatingAdvisors.reduce((max, r) => (r.dm > max.dm ? r : max), rotatingAdvisors[0] || { name: '-', dm: 0 });
   const dmImbalanced = dmTotal > 20 && maxDmAdvisor.dm - minDmAdvisor.dm >= 15;
 
   // Dynamic Traffic-Light Scorecard
@@ -195,21 +196,37 @@ export function SaludDigitalView({
         tip: 'Optimizaciones de AVIF/WebP y fuentes desplegadas; monitorear baja de LCP en próximos días.',
       },
       {
-        status: accountStatus !== 1 || balanceUSD > 0 ? 'crit' : 'ok',
+        status: accountStatus !== 1 ? 'crit' : 'ok',
         name: 'Estado de Facturación Meta Ads',
-        value: accountStatus !== 1 || balanceUSD > 0 ? `Saldo $${balanceUSD.toFixed(2)} (Gracia)` : 'Al día',
+        value: accountStatus !== 1 ? `Saldo $${balanceUSD.toFixed(2)} (Pago pendiente)` : balanceUSD > 0 ? `Activa (saldo corriente $${balanceUSD.toFixed(2)})` : 'Al día',
         target: 'Activa / Al día',
         tip:
-          accountStatus !== 1 || balanceUSD > 0
+          accountStatus !== 1
             ? 'Regularizar método de pago/tarjeta en Meta Ads para reactivar pauta.'
-            : 'Cuenta publicitaria saludable y lista para entregar anuncios.',
+            : 'Cuenta publicitaria saludable y entregando anuncios.',
       },
       {
-        status: finWebPct >= 70 ? 'crit' : 'ok',
+        status: (() => {
+          const adList: any[] = metaData?.adAccount?.campaigns || metaData?.campaigns || [];
+          const activeFinAd = adList.some(
+            (c: any) =>
+              c.status === 'Active' &&
+              (Number(c.messagingChats || 0) > 0 || /financ|cr[eé]dito|soluto|cuota/i.test(`${c.name} ${c.caption || ''}`))
+          );
+          if (finWebPct < 70 || activeFinAd) return 'ok';
+          return accountStatus !== 1 ? 'warn' : 'crit';
+        })(),
         name: 'Demanda de Crédito vs. Pauta',
         value: `${finWebPct.toFixed(1)}% pide crédito`,
-        target: 'Ads de Crédito',
-        tip: 'Lanzar campañas dedicadas a Banesco CrediCarro (70%) y BBVA Provincial (90%) con objetivo Mensajes (Click-to-DM).',
+        target: 'Ads de Crédito activos',
+        tip:
+          ((metaData?.adAccount?.campaigns || metaData?.campaigns || []) as any[]).some(
+            (c: any) =>
+              c.status === 'Active' &&
+              (Number(c.messagingChats || 0) > 0 || /financ|cr[eé]dito|soluto|cuota/i.test(`${c.name} ${c.caption || ''}`))
+          )
+            ? 'Campaña activa alineada a la demanda real de financiamiento.'
+            : 'Reactivar o lanzar campañas dedicadas a financiamiento (Banesco / Provincial) con objetivo Mensajes.',
       },
     ];
     return list;
@@ -232,12 +249,32 @@ export function SaludDigitalView({
     accountStatus,
     balanceUSD,
     finWebPct,
+    metaData,
   ]);
 
   const okCount = indicators.filter((i) => i.status === 'ok').length;
   const warnCount = indicators.filter((i) => i.status === 'warn').length;
   const critCount = indicators.filter((i) => i.status === 'crit').length;
   const healthScore = Math.round(((okCount * 1 + warnCount * 0.55) / indicators.length) * 100);
+
+  const [statusFilter, setStatusFilter] = useState<'all' | 'issues' | 'crit' | 'warn' | 'ok'>('all');
+  const semaforoRef = useRef<HTMLDivElement | null>(null);
+
+  const jumpToIssues = (filter: 'issues' | 'crit' | 'warn' | 'all' = 'issues') => {
+    setStatusFilter(filter);
+    semaforoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const visibleIndicators = useMemo(() => {
+    const order = { crit: 0, warn: 1, ok: 2 };
+    return [...indicators]
+      .filter((ind) => {
+        if (statusFilter === 'all') return true;
+        if (statusFilter === 'issues') return ind.status === 'crit' || ind.status === 'warn';
+        return ind.status === statusFilter;
+      })
+      .sort((a, b) => order[a.status] - order[b.status]);
+  }, [indicators, statusFilter]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -294,15 +331,31 @@ export function SaludDigitalView({
 
       {/* Top KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '18px' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#15803d', marginBottom: '6px' }}>
-            Índice de Salud Digital
+        <button
+          type="button"
+          onClick={() => jumpToIssues(critCount > 0 ? 'issues' : 'all')}
+          style={{
+            textAlign: 'left',
+            background: critCount > 0 ? '#fffbeb' : '#f0fdf4',
+            border: critCount > 0 ? '1px solid #fde68a' : '1px solid #bbf7d0',
+            borderRadius: '12px',
+            padding: '18px',
+            cursor: 'pointer',
+            transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+          }}
+          title="Haz clic para ver los errores y mejoras pendientes"
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: critCount > 0 ? '#b45309' : '#15803d' }}>
+              Índice de Salud Digital
+            </span>
+            <span style={{ fontSize: '11px', fontWeight: 800, color: '#2563EB' }}>Ver detalle ↓</span>
           </div>
           <div style={{ fontSize: '28px', fontWeight: 800, color: '#0A192F' }}>{healthScore} / 100</div>
-          <div style={{ fontSize: '12px', color: '#166534', marginTop: '4px' }}>
-            {okCount} óptimos · {warnCount} mejorables · {critCount} críticos
+          <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', fontWeight: 600 }}>
+            {okCount} óptimos · {warnCount} mejorables · <strong style={{ color: critCount > 0 ? '#dc2626' : '#15803d' }}>{critCount} críticos</strong>
           </div>
-        </div>
+        </button>
 
         <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' }}>
           <div style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: '#64748b', marginBottom: '6px' }}>
@@ -337,60 +390,104 @@ export function SaludDigitalView({
         </div>
       </div>
 
-      {/* Semáforo de Salud */}
-      <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '22px 24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-          <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-            Semáforo de Indicadores Clave (Calculado En Vivo)
-          </h3>
-          <span style={{ fontSize: '12px', color: '#64748b' }}>
-            Se actualiza automáticamente al sincronizar Meta, Clarity y CRM
-          </span>
+      {/* Semáforo de Salud (Tarjetas responsive con filtros clicables) */}
+      <div
+        ref={semaforoRef}
+        style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px 22px', scrollMarginTop: '84px' }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+              Semáforo de Indicadores Clave (Calculado En Vivo)
+            </h3>
+            <span style={{ fontSize: '12px', color: '#64748b' }}>
+              Haz clic en un filtro para ver exactamente qué está fallando y cómo corregirlo
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {[
+              { id: 'all', label: `Todos (${indicators.length})` },
+              { id: 'issues', label: `Por atender (${critCount + warnCount})` },
+              { id: 'crit', label: `🔴 Críticos (${critCount})` },
+              { id: 'warn', label: `🟡 Mejorables (${warnCount})` },
+              { id: 'ok', label: `🟢 Óptimos (${okCount})` },
+            ].map((f) => {
+              const active = statusFilter === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setStatusFilter(f.id as any)}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '999px',
+                    border: active ? '1px solid #05141F' : '1px solid #cbd5e1',
+                    background: active ? '#05141F' : '#f8fafc',
+                    color: active ? '#ffffff' : '#334155',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid #e2e8f0', color: '#64748b', fontSize: '11px', textTransform: 'uppercase' }}>
-                <th style={{ textAlign: 'left', padding: '10px 8px' }}>Estado</th>
-                <th style={{ textAlign: 'left', padding: '10px 8px' }}>Indicador</th>
-                <th style={{ textAlign: 'right', padding: '10px 8px' }}>Actual</th>
-                <th style={{ textAlign: 'right', padding: '10px 8px' }}>Meta</th>
-                <th style={{ textAlign: 'left', padding: '10px 8px' }}>Tip / Acción Recomendada</th>
-              </tr>
-            </thead>
-            <tbody>
-              {indicators.map((ind, idx) => {
-                const pillStyle =
-                  ind.status === 'ok'
-                    ? { bg: '#ecfdf5', fg: '#047857', label: 'Óptimo' }
-                    : ind.status === 'warn'
-                    ? { bg: '#fffbeb', fg: '#b45309', label: 'Mejorable' }
-                    : { bg: '#fef2f2', fg: '#b91c1c', label: 'Crítico' };
-                return (
-                  <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+          {visibleIndicators.map((ind, idx) => {
+              const pillStyle =
+                ind.status === 'ok'
+                  ? { bg: '#ecfdf5', fg: '#047857', border: '#a7f3d0', label: 'Óptimo' }
+                  : ind.status === 'warn'
+                  ? { bg: '#fffbeb', fg: '#b45309', border: '#fde68a', label: 'Mejorable' }
+                  : { bg: '#fef2f2', fg: '#b91c1c', border: '#fecaca', label: 'Crítico' };
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    background: ind.status === 'crit' ? '#fff5f5' : '#f8fafc',
+                    border: `1px solid ${ind.status === 'ok' ? '#e2e8f0' : pillStyle.border}`,
+                    borderRadius: '11px',
+                    padding: '14px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                       <span
                         style={{
                           background: pillStyle.bg,
                           color: pillStyle.fg,
                           padding: '3px 9px',
                           borderRadius: '999px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
+                          fontSize: '11px',
+                          fontWeight: 800,
                         }}
                       >
                         ● {pillStyle.label}
                       </span>
-                    </td>
-                    <td style={{ padding: '10px 8px', fontWeight: 700, color: '#0f172a' }}>{ind.name}</td>
-                    <td style={{ padding: '10px 8px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{ind.value}</td>
-                    <td style={{ padding: '10px 8px', textAlign: 'right', color: '#64748b', whiteSpace: 'nowrap' }}>{ind.target}</td>
-                    <td style={{ padding: '10px 8px', color: '#334155' }}>{ind.tip}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>
+                        Meta: {ind.target}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      {ind.name}
+                    </div>
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#05141F', fontFamily: 'ui-monospace, monospace' }}>
+                      {ind.value}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.4, paddingTop: '8px', borderTop: '1px solid rgba(15,23,42,0.06)' }}>
+                    {ind.tip}
+                  </div>
+                </div>
+              );
+            })}
         </div>
       </div>
 

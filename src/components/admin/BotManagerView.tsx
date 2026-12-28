@@ -203,8 +203,13 @@ export function BotManagerView() {
   };
 
   const handleAssignAdvisor = (conv: BotConversation) => {
-    const slug = selectedAdvisor[conv.id] || ADVISOR_LIST[0].slug;
-    const advisor = ADVISOR_LIST.find((a) => a.slug === slug) || ADVISOR_LIST[0];
+    const slug = selectedAdvisor[conv.id];
+    if (!slug) {
+      setToast('Selecciona un asesor primero.');
+      return;
+    }
+    const advisor = ADVISOR_LIST.find((a) => a.slug === slug);
+    if (!advisor) return;
     const text =
       `Para acompañarte directo por WhatsApp con tu cotización y proforma formal, puedes escribirle ahora mismo a nuestro asesor ${advisor.name} aquí:\n\n` +
       `https://kiaelmarques.com/asesor/${advisor.slug}\n\n` +
@@ -283,6 +288,8 @@ export function BotManagerView() {
             style={{
               width: '44px',
               height: '44px',
+              minWidth: '44px',
+              flexShrink: 0,
               borderRadius: '12px',
               background: '#0A192F',
               color: '#fff',
@@ -723,17 +730,18 @@ export function BotManagerView() {
                   </button>
 
                   <select
-                    value={selectedAdvisor[conv.id] || ADVISOR_LIST[0].slug}
+                    value={selectedAdvisor[conv.id] || ''}
                     onChange={(e) => setSelectedAdvisor((prev) => ({ ...prev, [conv.id]: e.target.value }))}
                     style={{
                       padding: '6px 10px',
                       borderRadius: '7px',
                       border: '1px solid #cbd5e1',
                       fontSize: '12px',
-                      color: '#0f172a',
+                      color: selectedAdvisor[conv.id] ? '#0f172a' : '#64748b',
                       background: '#fff',
                     }}
                   >
+                    <option value="">Asignar asesor...</option>
                     {ADVISOR_LIST.map((a) => (
                       <option key={a.slug} value={a.slug}>
                         {a.name}
@@ -743,7 +751,7 @@ export function BotManagerView() {
 
                   <button
                     type="button"
-                    disabled={sendingId === conv.id}
+                    disabled={sendingId === conv.id || !selectedAdvisor[conv.id]}
                     onClick={() => handleAssignAdvisor(conv)}
                     style={{
                       padding: '6px 12px',
@@ -753,7 +761,8 @@ export function BotManagerView() {
                       color: '#fff',
                       fontSize: '12px',
                       fontWeight: 700,
-                      cursor: 'pointer',
+                      cursor: sendingId === conv.id || !selectedAdvisor[conv.id] ? 'not-allowed' : 'pointer',
+                      opacity: !selectedAdvisor[conv.id] ? 0.5 : 1,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '5px',

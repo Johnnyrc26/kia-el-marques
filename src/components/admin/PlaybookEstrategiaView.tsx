@@ -27,13 +27,17 @@ const fmtUSD = (n: number, dec = 2) =>
 export function PlaybookEstrategiaView({ leads, metaData, metaIntel }: PlaybookEstrategiaViewProps) {
   const [section, setSection] = useState<'playbook' | 'pitch' | 'roadmap'>('playbook');
 
-  const campaigns: any[] = metaData?.campaigns || [];
-  const totalSpend = Number(metaData?.ads?.totalSpend || campaigns.reduce((s, c) => s + Number(c.amountSpent || 0), 0));
+  const campaigns: any[] = metaData?.adAccount?.campaigns || metaData?.campaigns || [];
+  const totalSpend = Number(
+    metaData?.adAccount?.amountSpent ||
+      metaData?.ads?.totalSpend ||
+      campaigns.reduce((s, c) => s + Number(c.amountSpent || 0), 0)
+  );
   const dmsTotal = Number(metaIntel?.dms?.totalScanned || 0);
   const webLeads = leads.length;
   const totalContacts = dmsTotal + webLeads;
   const costPerContact = totalContacts > 0 ? totalSpend / totalContacts : 0;
-  const igFollowers = Number(metaData?.instagram?.followers_count || 0);
+  const igFollowers = Number(metaData?.instagram?.followersCount ?? metaData?.instagram?.followers_count ?? 0);
   const medianBudget = Number(metaIntel?.purchasingPower?.median || 0);
   const withPhone = Number(metaIntel?.dms?.withPhoneCount || 0);
   const attentionRate = Number(metaIntel?.dms?.attentionRatePct || 0);

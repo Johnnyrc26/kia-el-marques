@@ -43,8 +43,12 @@ export function PanelVisualBIView({
 }: PanelVisualBIViewProps) {
   // === 1. Métricas base en vivo ===
   const metrics = useMemo(() => {
-    const campaigns: any[] = metaData?.campaigns || [];
-    const totalSpend = Number(metaData?.ads?.totalSpend || campaigns.reduce((s, c) => s + Number(c.amountSpent || 0), 0));
+    const campaigns: any[] = metaData?.adAccount?.campaigns || metaData?.campaigns || [];
+    const totalSpend = Number(
+      metaData?.adAccount?.amountSpent ||
+        metaData?.ads?.totalSpend ||
+        campaigns.reduce((s, c) => s + Number(c.amountSpent || 0), 0)
+    );
     const totalImpressions = campaigns.reduce((s, c) => s + Number(c.views || 0), 0);
     const totalReach = campaigns.reduce((s, c) => s + Number(c.viewers || 0), 0);
     const totalLinkClicks = campaigns.reduce((s, c) => s + Number(c.resultCount || 0), 0);
@@ -55,8 +59,8 @@ export function PanelVisualBIView({
     const dmWithPhone = Number(metaIntel?.dms?.withPhoneCount || 0);
     const dmMultiTurn = Number(metaIntel?.dms?.multiTurnCount || 0);
     const dmAttentionRate = Number(metaIntel?.dms?.attentionRatePct || 0);
-    const igFollowers = Number(metaData?.instagram?.followers_count || 0);
-    const igPosts = Number(metaData?.instagram?.media_count || 0);
+    const igFollowers = Number(metaData?.instagram?.followersCount ?? metaData?.instagram?.followers_count ?? 0);
+    const igPosts = Number(metaData?.instagram?.mediaCount ?? metaData?.instagram?.media_count ?? 0);
 
     const claritySessions = Number(clarityData?.summary?.totalSessions || 0);
     const totalContacts = webLeadsCount + dmsScanned;

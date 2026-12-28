@@ -64,9 +64,9 @@ export function AlertasEnVivoView({ metaData, metaIntel, loading, onRefresh }: A
   // Anuncios pausados con buen costo o alertas de facturación Meta
   const adAlerts = useMemo(() => {
     const list: Array<{ title: string; detail: string; level: 'red' | 'amber' }> = [];
-    const campaigns: any[] = metaData?.campaigns || [];
-    const accStatus = metaData?.ads?.accountStatus;
-    const balance = Number(metaData?.ads?.balanceUSD || 0);
+    const campaigns: any[] = metaData?.adAccount?.campaigns || metaData?.campaigns || [];
+    const accStatus = metaData?.adAccount?.accountStatus ?? metaData?.ads?.accountStatus;
+    const balance = Number(metaData?.adAccount?.balance ?? metaData?.ads?.balanceUSD ?? 0);
 
     if (accStatus && accStatus !== 1) {
       list.push({

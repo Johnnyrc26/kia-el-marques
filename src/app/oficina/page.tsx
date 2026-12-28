@@ -523,30 +523,13 @@ export default function OficinaVirtualPage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <div className="of-topbar-right">
             {isSuper && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  background: '#e2e8f0',
-                  borderRadius: '10px',
-                  padding: '3px',
-                  gap: '3px',
-                }}
-              >
+              <div className="of-mode-switch">
                 <button
                   type="button"
                   onClick={() => setWorkspaceMode('oficina')}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: workspaceMode === 'oficina' ? '#05141F' : 'transparent',
-                    color: workspaceMode === 'oficina' ? '#ffffff' : '#334155',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
+                  className={`of-mode-btn ${workspaceMode === 'oficina' ? 'of-mode-btn-active' : ''}`}
                 >
                   🏢 Oficina Virtual
                 </button>
@@ -556,16 +539,7 @@ export default function OficinaVirtualPage() {
                     setPreviewEmail(null);
                     setWorkspaceMode('bi');
                   }}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: workspaceMode === 'bi' ? '#05141F' : 'transparent',
-                    color: workspaceMode === 'bi' ? '#ffffff' : '#334155',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
+                  className={`of-mode-btn ${workspaceMode === 'bi' ? 'of-mode-btn-active' : ''}`}
                 >
                   ⚡ Centro de Control BI
                 </button>

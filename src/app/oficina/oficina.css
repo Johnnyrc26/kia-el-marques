@@ -19,12 +19,65 @@
 .of-topbar-inner {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 0 20px;
-  height: 64px;
+  padding: 10px 20px;
+  min-height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.of-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.of-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.of-mode-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.of-mode-btn:hover {
+  color: #FFFFFF;
+}
+
+.of-mode-btn-active {
+  background: #FFFFFF;
+  color: #05141F;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.of-mode-btn-active:hover {
+  color: #05141F;
+}
+
+@media (max-width: 720px) {
+  .of-topbar-right {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
 }
 
 .of-brand {

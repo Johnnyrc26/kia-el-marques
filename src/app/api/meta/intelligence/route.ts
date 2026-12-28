@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getStore } from '@netlify/blobs';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+
+const LOCAL_INDEX_PATH = path.join(os.tmpdir(), 'kia_dm_index_v2.json');
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
@@ -7,11 +12,15 @@ const NO_CACHE_HEADERS = {
 };
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
-const BLOB_KEY = 'meta_intelligence_v3';
-const INDEX_BLOB_KEY = 'meta_dm_index_v1';
+const BLOB_KEY = 'meta_intelligence_v4';
+const INDEX_BLOB_KEY = 'meta_dm_index_v2';
 
 let memoryCache: { timestamp: number; data: any } | null = null;
-let memoryIndex: Record<string, StoredConvSummary> | null = null;
+let memoryIndexState: {
+  records: Record<string, StoredConvSummary>;
+  backfillCursor: string | null;
+  backfillComplete: boolean;
+} | null = null;
 
 function getBlobStore() {
   try {
@@ -52,20 +61,46 @@ async function readDmIndex(): Promise<{
   backfillCursor: string | null;
   backfillComplete: boolean;
 }> {
-  if (memoryIndex) {
-    return { records: { ...memoryIndex }, backfillCursor: null, backfillComplete: false };
+  if (memoryIndexState) {
+    return {
+      records: { ...memoryIndexState.records },
+      backfillCursor: memoryIndexState.backfillCursor,
+      backfillComplete: memoryIndexState.backfillComplete,
+    };
   }
   const store = getBlobStore();
-  if (!store) return { records: {}, backfillCursor: null, backfillComplete: false };
+  if (store) {
+    try {
+      const raw = await store.get(INDEX_BLOB_KEY, { type: 'json' });
+      if (raw && typeof raw === 'object' && raw.records) {
+        memoryIndexState = {
+          records: raw.records,
+          backfillCursor: raw.backfillCursor || null,
+          backfillComplete: !!raw.backfillComplete,
+        };
+        return {
+          records: { ...raw.records },
+          backfillCursor: raw.backfillCursor || null,
+          backfillComplete: !!raw.backfillComplete,
+        };
+      }
+    } catch {}
+  }
   try {
-    const raw = await store.get(INDEX_BLOB_KEY, { type: 'json' });
-    if (raw && typeof raw === 'object' && raw.records) {
-      memoryIndex = raw.records;
-      return {
-        records: { ...raw.records },
-        backfillCursor: raw.backfillCursor || null,
-        backfillComplete: !!raw.backfillComplete,
-      };
+    if (fs.existsSync(LOCAL_INDEX_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(LOCAL_INDEX_PATH, 'utf8'));
+      if (raw && typeof raw === 'object' && raw.records) {
+        memoryIndexState = {
+          records: raw.records,
+          backfillCursor: raw.backfillCursor || null,
+          backfillComplete: !!raw.backfillComplete,
+        };
+        return {
+          records: { ...raw.records },
+          backfillCursor: raw.backfillCursor || null,
+          backfillComplete: !!raw.backfillComplete,
+        };
+      }
     }
   } catch {}
   return { records: {}, backfillCursor: null, backfillComplete: false };
@@ -76,16 +111,22 @@ async function writeDmIndex(
   backfillCursor: string | null,
   backfillComplete: boolean
 ) {
-  memoryIndex = records;
+  memoryIndexState = { records, backfillCursor, backfillComplete };
+  const payload = {
+    updatedAt: new Date().toISOString(),
+    backfillCursor,
+    backfillComplete,
+    records,
+  };
   const store = getBlobStore();
-  if (!store) return;
+  if (store) {
+    try {
+      await store.setJSON(INDEX_BLOB_KEY, payload);
+      return;
+    } catch {}
+  }
   try {
-    await store.setJSON(INDEX_BLOB_KEY, {
-      updatedAt: new Date().toISOString(),
-      backfillCursor,
-      backfillComplete,
-      records,
-    });
+    fs.writeFileSync(LOCAL_INDEX_PATH, JSON.stringify(payload), 'utf8');
   } catch {}
 }
 
@@ -343,10 +384,11 @@ function summarizeConversation(c: any): StoredConvSummary | null {
     }
   }
 
+  // Detectar bancos SOLO en mensajes del cliente (evita falsos positivos del menú del bot)
   const banks: string[] = [];
-  if (/banesco|credicarro/.test(allText)) banks.push('Banesco');
-  if (/provincial|bbva/.test(allText)) banks.push('Provincial');
-  if (/mercantil/.test(allText)) banks.push('Mercantil');
+  if (/banesco|credicarro/.test(userTextLower)) banks.push('Banesco');
+  if (/provincial|bbva/.test(userTextLower)) banks.push('Provincial');
+  if (/mercantil/.test(userTextLower)) banks.push('Mercantil');
   if (/financiera|aliad[ao]|d[oó]lares|usd|privada/.test(userTextLower)) banks.push('Financiera USD');
 
   // Radar de objeciones y motivos de consulta reales
@@ -438,7 +480,8 @@ export async function GET(request: Request) {
   }
 
   const forceRefresh = searchParams.get('refresh') === 'true';
-  if (!forceRefresh) {
+  const backfillOnly = searchParams.get('backfill') === 'true';
+  if (!forceRefresh && !backfillOnly) {
     const cached = await readCache();
     if (cached) {
       return NextResponse.json(

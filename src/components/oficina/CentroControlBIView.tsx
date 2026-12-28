@@ -11,7 +11,6 @@ import { MetaAdsView } from '@/components/admin/MetaAdsView';
 import { ClarityAnalyticsView } from '@/components/admin/ClarityAnalyticsView';
 import { SaludDigitalView } from '@/components/admin/SaludDigitalView';
 import { BotManagerView } from '@/components/admin/BotManagerView';
-import { FinancingCalculatorView } from '@/components/admin/FinancingCalculatorView';
 
 type BiTab =
   | 'panel_visual'
@@ -21,7 +20,6 @@ type BiTab =
   | 'clarity'
   | 'salud'
   | 'bot'
-  | 'financiamiento'
   | 'playbook';
 
 interface CentroControlBIViewProps {
@@ -92,12 +90,13 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
   );
 
   const fetchMetaIntel = useCallback(
-    async (force = false) => {
+    async (force = false, backfill = false) => {
       if (!adminKey) return;
       setMetaIntelLoading(true);
       try {
+        const qs = backfill ? 'backfill=true&' : force ? 'refresh=true&' : '';
         const res = await fetch(
-          `/api/meta/intelligence?${force ? 'refresh=true&' : ''}adminKey=${encodeURIComponent(adminKey)}&_t=${Date.now()}`,
+          `/api/meta/intelligence?${qs}adminKey=${encodeURIComponent(adminKey)}&_t=${Date.now()}`,
           {
             headers: { Authorization: `Bearer ${adminKey}` },
             cache: 'no-store',
@@ -106,12 +105,14 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
         if (res.ok) {
           const json = await res.json();
           setMetaIntel(json);
+          return json;
         }
       } catch {
         // ignore
       } finally {
         setMetaIntelLoading(false);
       }
+      return null;
     },
     [adminKey]
   );
@@ -161,15 +162,28 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
     }
     fetchLeads();
     fetchMetaData(false);
-    fetchMetaIntel(false);
     fetchClarity(undefined, false);
+
+    let cancelled = false;
+    (async () => {
+      let data = await fetchMetaIntel(false, false);
+      // Si el histórico aún no está 100% indexado, seguir acumulando silenciosamente hasta 5 lotes
+      let rounds = 0;
+      while (!cancelled && data && data?.dms?.complete === false && rounds < 5) {
+        rounds += 1;
+        data = await fetchMetaIntel(false, true);
+      }
+    })();
 
     const id = setInterval(() => {
       fetchLeads();
       fetchMetaData(false);
-      fetchMetaIntel(false);
+      fetchMetaIntel(false, false);
     }, 5 * 60 * 1000);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [adminKey, fetchLeads, fetchMetaData, fetchMetaIntel, fetchClarity]);
 
   const handleRefreshAll = () => {
@@ -193,7 +207,6 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
     { id: 'clarity', label: '🌐 Web & Clarity' },
     { id: 'salud', label: '🩺 Salud Digital' },
     { id: 'bot', label: '🤖 Gestor del Bot' },
-    { id: 'financiamiento', label: '🧮 Calculadora Crédito' },
     { id: 'playbook', label: '📘 Playbook & Estrategia', badge: '70/30' },
   ];
 
@@ -353,8 +366,6 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
       )}
 
       {activeTab === 'bot' && <BotManagerView />}
-
-      {activeTab === 'financiamiento' && <FinancingCalculatorView />}
 
       {activeTab === 'playbook' && (
         <PlaybookEstrategiaView leads={leads} metaData={metaData} metaIntel={metaIntel} />
