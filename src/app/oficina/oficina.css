@@ -745,16 +745,89 @@
   padding: 16px;
 }
 
+/* Modal with summary sidebar (responsive) */
 .of-modal {
   background: #FFFFFF;
   border-radius: 16px;
   width: 100%;
-  max-width: 680px;
-  max-height: 85vh;
+  max-width: 920px;
+  max-height: 88vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 24px 60px rgba(5, 20, 31, 0.35);
+}
+
+.of-modal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.of-modal-sidebar {
+  background: #FFFFFF;
+  border-left: 1px solid #DCE3EC;
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.of-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #F1F5F9;
+}
+
+.of-summary-label {
+  color: #64748B;
+  font-weight: 600;
+}
+
+.of-summary-val {
+  color: #05141F;
+  font-weight: 700;
+  text-align: right;
+}
+
+@media (max-width: 780px) {
+  .of-modal-split {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+  .of-modal-sidebar {
+    order: -1;
+    border-left: 0;
+    border-bottom: 1px solid #DCE3EC;
+    overflow-y: visible;
+  }
+  .of-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 10px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .of-tabs::-webkit-scrollbar,
+  .of-wall-toolbar .of-pills-wrap::-webkit-scrollbar {
+    display: none;
+  }
+  .of-wall-toolbar .of-pills-wrap {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .of-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
 }
 
 .of-modal-head {
@@ -893,3 +966,88 @@
 .of-ev-entrega { background: #DCFCE7; color: #166534; }
 .of-ev-guardia { background: #FEF3C7; color: #92400E; }
 .of-ev-vacaciones { background: #F3E8FF; color: #6B21A8; }
+
+.of-wall-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.of-wall-search {
+  width: 100%;
+  max-width: 320px;
+}
+
+@media (max-width: 640px) {
+  .of-topbar-inner {
+    height: auto;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .of-brand {
+    flex: 1;
+    min-width: 0;
+  }
+  .of-subtitle {
+    display: none;
+  }
+  .of-role-wrap {
+    order: 2;
+  }
+  .of-role-meta {
+    display: none;
+  }
+  .of-role-trigger {
+    padding: 4px 8px 4px 4px;
+    gap: 6px;
+  }
+  .of-topbar-inner > div:nth-child(2) {
+    order: 3;
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+  }
+  .of-wall-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .of-wall-search {
+    max-width: 100%;
+  }
+  .of-wall-toolbar .of-pills-wrap {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+  .of-wall-toolbar .of-topic-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .of-cal-grid {
+    gap: 4px;
+  }
+  .of-cal-day {
+    min-height: 46px;
+    padding: 4px 2px;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 3px;
+  }
+  .of-cal-chip {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    color: transparent;
+  }
+  .of-cal-chip.of-ev-cita { background: #0284C7; }
+  .of-cal-chip.of-ev-entrega { background: #16A34A; }
+  .of-cal-chip.of-ev-guardia { background: #D97706; }
+  .of-cal-chip.of-ev-vacaciones { background: #7C3AED; }
+}

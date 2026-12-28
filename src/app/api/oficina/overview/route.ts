@@ -68,7 +68,7 @@ export async function GET(req: Request) {
     `SELECT id, author_email, author_name, category, title, body, pinned, created_at
      FROM office_posts
      ORDER BY pinned DESC, created_at DESC
-     LIMIT 30`,
+     LIMIT 200`,
   );
 
   const basePayload = {

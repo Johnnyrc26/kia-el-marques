@@ -131,12 +131,21 @@ export default function OficinaVirtualPage() {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'muro' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+  const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+  const [quickCitaDate, setQuickCitaDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [quickCitaTime, setQuickCitaTime] = useState('10:00');
+  const [quickCitaSaved, setQuickCitaSaved] = useState(false);
 
   const isSuper = sessionUser?.role === 'superadmin';
   const effectiveRole = data?.user.role || sessionUser?.role;
   const isAdmin = effectiveRole === 'superadmin' || effectiveRole === 'admin';
   const activeEmail = previewEmail || sessionUser?.email || '';
+
+  // Wall search, filter & pagination
+  const [wallSearch, setWallSearch] = useState('');
+  const [wallCat, setWallCat] = useState('all');
+  const [wallPage, setWallPage] = useState(1);
+  const WALL_PAGE_SIZE = 6;
 
   // Advisor leads search & pagination
   const [mySearch, setMySearch] = useState('');
@@ -280,7 +289,7 @@ export default function OficinaVirtualPage() {
 
   useEffect(() => {
     if (!data) return;
-    if (data.user.role === 'team' && activeTab !== 'muro' && activeTab !== 'calendario') setActiveTab('muro');
+    if (data.user.role === 'team' && activeTab !== 'muro' && activeTab !== 'inventario' && activeTab !== 'calendario') setActiveTab('muro');
     if (data.user.role === 'advisor' && (activeTab === 'admin_crm' || activeTab === 'admin_team')) setActiveTab('leads');
   }, [data, activeTab]);
 
@@ -317,6 +326,22 @@ export default function OficinaVirtualPage() {
     });
     await loadEvents();
   };
+
+  const filteredPosts = useMemo(() => {
+    const list = data?.posts || [];
+    const q = wallSearch.trim().toLowerCase();
+    return list.filter((p) => {
+      if (wallCat !== 'all' && (p.category || 'General').toLowerCase() !== wallCat) return false;
+      if (!q) return true;
+      return `${p.title} ${p.body} ${p.author_name} ${p.category}`.toLowerCase().includes(q);
+    });
+  }, [data?.posts, wallSearch, wallCat]);
+
+  const totalWallPages = Math.max(1, Math.ceil(filteredPosts.length / WALL_PAGE_SIZE));
+  const pagedPosts = useMemo(() => {
+    const start = (Math.min(wallPage, totalWallPages) - 1) * WALL_PAGE_SIZE;
+    return filteredPosts.slice(start, start + WALL_PAGE_SIZE);
+  }, [filteredPosts, wallPage, totalWallPages]);
 
   const filteredMyLeads = useMemo(() => {
     const list = data?.myLeads || [];
@@ -665,7 +690,11 @@ export default function OficinaVirtualPage() {
         {/* TABS */}
         <nav className="of-tabs">
           <button onClick={() => setActiveTab('muro')} className={`of-tab ${activeTab === 'muro' ? 'of-tab-active' : ''}`}>
-            Inicio · Muro & Noticias
+            Inicio · Muro
+          </button>
+
+          <button onClick={() => setActiveTab('inventario')} className={`of-tab ${activeTab === 'inventario' ? 'of-tab-active' : ''}`}>
+            Inventario & Bancos
           </button>
 
           <button onClick={() => setActiveTab('calendario')} className={`of-tab ${activeTab === 'calendario' ? 'of-tab-active' : ''}`}>
@@ -692,13 +721,13 @@ export default function OficinaVirtualPage() {
 
         {loading && !data && <div className="of-card" style={{ textAlign: 'center' }}>Cargando datos en vivo de Kia El Marqués...</div>}
 
-        {/* TAB MURO & INVENTARIO */}
+        {/* TAB MURO (LIMPIO, MOBILE-FIRST) */}
         {data && activeTab === 'muro' && (
-          <div className="of-two-col">
+          <div className="of-col-stack" style={{ maxWidth: 820 }}>
             <div className="of-col-stack">
               <div className="of-section-head">
                 <h2 className="of-h2">Muro de la Empresa</h2>
-                <span className="of-muted">{data.posts.length} comunicados</span>
+                <span className="of-muted">{filteredPosts.length} comunicados</span>
               </div>
 
               {isAdmin && (
@@ -730,7 +759,41 @@ export default function OficinaVirtualPage() {
                 </form>
               )}
 
-              {data.posts.map((post) => {
+              <div className="of-wall-toolbar">
+                <input
+                  className="of-input of-wall-search"
+                  type="text"
+                  value={wallSearch}
+                  onChange={(e) => { setWallSearch(e.target.value); setWallPage(1); }}
+                  placeholder="Buscar en el muro..."
+                />
+                <div className="of-pills-wrap" style={{ margin: 0 }}>
+                  {[
+                    { key: 'all', label: 'Todos' },
+                    { key: 'importante', label: 'Importante' },
+                    { key: 'inventario', label: 'Inventario' },
+                    { key: 'bancos', label: 'Bancos' },
+                    { key: 'general', label: 'General' },
+                  ].map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => { setWallCat(c.key); setWallPage(1); }}
+                      className={`of-topic-btn ${wallCat === c.key ? 'of-topic-btn-active' : ''}`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {!pagedPosts.length ? (
+                <div className="of-card" style={{ textAlign: 'center' }}>
+                  <span className="of-muted">No hay comunicados que coincidan con tu búsqueda.</span>
+                </div>
+              ) : (
+                <>
+              {pagedPosts.map((post) => {
                 const catKey = (post.category || 'general').toLowerCase();
                 const cardCls =
                   catKey === 'importante' ? 'of-post-importante'
@@ -763,10 +826,34 @@ export default function OficinaVirtualPage() {
                 </article>
                 );
               })}
+              {totalWallPages > 1 && (
+                <div className="of-pagination">
+                  <span className="of-muted">
+                    Mostrando {(Math.min(wallPage, totalWallPages) - 1) * WALL_PAGE_SIZE + 1}–{Math.min(Math.min(wallPage, totalWallPages) * WALL_PAGE_SIZE, filteredPosts.length)} de {filteredPosts.length}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button type="button" className="of-btn-outline" disabled={wallPage <= 1} onClick={() => setWallPage((p) => Math.max(1, p - 1))}>
+                      ← Anterior
+                    </button>
+                    <span style={{ fontSize: 12, fontWeight: 700 }}>
+                      Página {Math.min(wallPage, totalWallPages)} de {totalWallPages}
+                    </span>
+                    <button type="button" className="of-btn-outline" disabled={wallPage >= totalWallPages} onClick={() => setWallPage((p) => Math.min(totalWallPages, p + 1))}>
+                      Siguiente →
+                    </button>
+                  </div>
+                </div>
+              )}
+                </>
+              )}
             </div>
+          </div>
+        )}
 
-            <div className="of-col-stack">
-              <div className="of-card">
+        {/* TAB INVENTARIO & BANCOS (MOBILE-FIRST) */}
+        {data && activeTab === 'inventario' && (
+          <div className="of-two-col">
+            <div className="of-card">
                 <h2 className="of-h2" style={{ marginBottom: 12 }}>Semáforo de Inventario</h2>
                 <div className="of-inv-grid">
                   {data.inventory.map((item) => (
@@ -785,6 +872,7 @@ export default function OficinaVirtualPage() {
                 </div>
               </div>
 
+            <div className="of-col-stack">
               <div className="of-card">
                 <h2 className="of-h2" style={{ marginBottom: 10 }}>Matriz Bancaria Vigente</h2>
                 <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#334155', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1205,38 +1293,112 @@ export default function OficinaVirtualPage() {
         )}
       </main>
 
-      {/* MODAL CONVERSACIÓN */}
-      {openLead && (
+      {/* MODAL CONVERSACIÓN + SIDEBAR DE RESUMEN & CITA */}
+      {openLead && (() => {
+        const allClientText = turns.filter((t) => t.author === 'client').map((t) => t.text).join(' ').toLowerCase();
+        const wantsShowroom = /\b(showroom|cita|visitar|pasar|ir al|concesionario|verlo|verla|mañana)\b/.test(allClientText);
+        const handleQuickCita = async (e: React.FormEvent) => {
+          e.preventDefault();
+          const res = await fetch('/api/oficina/events', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: `Cita: ${openLead.name || '@' + openLead.username}${openLead.model ? ' · ' + openLead.model : ''}`,
+              event_type: 'cita',
+              event_date: quickCitaDate,
+              start_time: quickCitaTime,
+              end_time: quickCitaTime,
+              notes: [openLead.whatsapp, openLead.lender, openLead.initialUsd ? `Inicial $${openLead.initialUsd}` : ''].filter(Boolean).join(' · '),
+            }),
+          });
+          if (res.ok) {
+            setQuickCitaSaved(true);
+            await loadEvents();
+            setTimeout(() => setQuickCitaSaved(false), 3000);
+          }
+        };
+        return (
         <div className="of-modal-backdrop" onClick={() => setOpenLead(null)}>
           <div className="of-modal" onClick={(e) => e.stopPropagation()}>
             <div className="of-modal-head">
               <div>
-                <strong style={{ fontSize: 15 }}>{openLead.name || `@${openLead.username}`}</strong>
+                <strong style={{ fontSize: 15 }}>{openLead.name || (openLead.username ? `@${openLead.username}` : 'Cliente')}</strong>
                 <div style={{ fontSize: 12, opacity: 0.75 }}>
-                  {openLead.whatsapp || 'Sin WhatsApp'} · {openLead.model || 'Modelo por definir'} {openLead.initialUsd ? `· USD ${openLead.initialUsd.toLocaleString()}` : ''}
+                  {openLead.username ? `@${openLead.username} · ` : ''}{openLead.whatsapp || 'Sin WhatsApp'}
                 </div>
               </div>
               <button onClick={() => setOpenLead(null)} className="of-btn-outline" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'transparent' }}>
                 Cerrar
               </button>
             </div>
-            <div className="of-modal-body">
-              {loadingChat ? (
-                <div className="of-muted" style={{ textAlign: 'center', padding: 24 }}>Cargando conversación...</div>
-              ) : (
-                turns.map((t, idx) => (
-                  <div key={idx} className={`of-bubble ${t.author === 'client' ? 'of-bubble-client' : 'of-bubble-agent'}`}>
-                    <div>{t.text}</div>
-                    <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>
-                      {t.author} · {new Date(t.at).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+
+            <div className="of-modal-split">
+              <div className="of-modal-body">
+                {loadingChat ? (
+                  <div className="of-muted" style={{ textAlign: 'center', padding: 24 }}>Cargando conversación...</div>
+                ) : (
+                  turns.map((t, idx) => (
+                    <div key={idx} className={`of-bubble ${t.author === 'client' ? 'of-bubble-client' : 'of-bubble-agent'}`}>
+                      <div>{t.text}</div>
+                      <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>
+                        {t.author} · {new Date(t.at).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                      </div>
                     </div>
+                  ))
+                )}
+              </div>
+
+              <aside className="of-modal-sidebar">
+                <div className="of-quick-kicker">Resumen del cliente</div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">Nombre</span>
+                  <span className="of-summary-val">{openLead.name || 'Sin indicar'}</span>
+                </div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">WhatsApp</span>
+                  <span className="of-summary-val">{openLead.whatsapp || 'No dejó número'}</span>
+                </div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">Inicial / Dinero</span>
+                  <span className="of-summary-val">
+                    {openLead.initialUsd ? `USD ${openLead.initialUsd.toLocaleString()}` : openLead.tags.includes('contado') ? 'De contado' : 'Por definir'}
+                  </span>
+                </div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">Modelo</span>
+                  <span className="of-summary-val">{openLead.model || 'Por definir'}</span>
+                </div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">Banco / Modalidad</span>
+                  <span className="of-summary-val">{openLead.lender || 'Por definir'}</span>
+                </div>
+                <div className="of-summary-row">
+                  <span className="of-summary-label">Visita showroom</span>
+                  <span className="of-summary-val">{wantsShowroom ? 'Sí mencionó visita' : 'No mencionada'}</span>
+                </div>
+
+                {openLead.whatsapp && (
+                  <a href={formatWaLink(openLead.whatsapp, openLead.name)} target="_blank" rel="noopener noreferrer" className="of-btn-green" style={{ width: '100%' }}>
+                    Escribir por WhatsApp ↗
+                  </a>
+                )}
+
+                <form onSubmit={handleQuickCita} style={{ borderTop: '1px solid #E2E8F0', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="of-quick-kicker">Agendar cita en showroom</div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <input className="of-input" style={{ padding: '6px 8px', fontSize: 12 }} type="date" value={quickCitaDate} onChange={(e) => setQuickCitaDate(e.target.value)} required />
+                    <input className="of-input" style={{ padding: '6px 8px', fontSize: 12 }} type="time" value={quickCitaTime} onChange={(e) => setQuickCitaTime(e.target.value)} required />
                   </div>
-                ))
-              )}
+                  <button type="submit" className="of-btn-primary" style={{ padding: '8px 12px', fontSize: 12 }}>
+                    {quickCitaSaved ? '✓ Cita guardada en Calendario' : 'Agendar cita'}
+                  </button>
+                </form>
+              </aside>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
