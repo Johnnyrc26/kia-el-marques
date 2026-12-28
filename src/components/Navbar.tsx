@@ -11,6 +11,7 @@ export default function Navbar() {
   const [modelsDropdownOpen, setModelsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLLIElement>(null);
   const pathname = usePathname();
+  if (pathname?.startsWith('/oficina')) return null;
 
   // Close dropdown on outside click
   useEffect(() => {

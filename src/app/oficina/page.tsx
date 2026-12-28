@@ -1,0 +1,1020 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import './oficina.css';
+
+interface OfficePost {
+  id: number;
+  author_email: string;
+  author_name: string;
+  category: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  created_at: string;
+}
+
+interface InventoryItem {
+  model: string;
+  status: 'green' | 'yellow';
+  label: string;
+  units: number;
+  price: string;
+  note: string;
+}
+
+interface LeadItem {
+  clientId: string;
+  source: 'instagram' | 'web';
+  username: string;
+  name: string;
+  whatsapp: string;
+  model: string;
+  lender: string;
+  initialUsd: number | null;
+  preapproved: boolean;
+  advisorSlug: string | null;
+  status: string;
+  lastAt: string;
+  snippet: string;
+  tags: string[];
+}
+
+interface AdvisorSummary {
+  slug: string;
+  name: string;
+  total: number;
+  pendiente: number;
+  contactado: number;
+  en_gestion: number;
+  cerrado: number;
+}
+
+interface OverviewData {
+  user: { email: string; name: string; role: 'admin' | 'advisor' | 'team'; advisorSlug: string | null };
+  posts: OfficePost[];
+  inventory: InventoryItem[];
+  advisors: Array<{ slug: string; name: string; url: string }>;
+  myAdvisorCard?: { slug: string; name: string; url: string } | null;
+  myLeads?: LeadItem[];
+  allLeads?: LeadItem[];
+  advisorSummary?: AdvisorSummary[];
+  botHealth?: { client24h: number; agent24h: number; lastAgentAt: string | null };
+  metaSummary?: { spendUsd: number; impressions: number; reach: number; clicks: number; leads: number; source: string } | null;
+}
+
+interface OfficeEvent {
+  id: number;
+  creator_email: string;
+  creator_name: string;
+  title: string;
+  event_type: 'cita' | 'entrega' | 'guardia' | 'vacaciones';
+  event_date: string;
+  start_time: string;
+  end_time: string;
+  notes: string;
+}
+
+const EVENT_TYPES = [
+  { key: 'cita' as const, label: 'Cita en showroom', cls: 'of-ev-cita' },
+  { key: 'entrega' as const, label: 'Entrega', cls: 'of-ev-entrega' },
+  { key: 'guardia' as const, label: 'Guardia / Turno', cls: 'of-ev-guardia' },
+  { key: 'vacaciones' as const, label: 'Vacaciones / Permiso', cls: 'of-ev-vacaciones' },
+];
+
+const DEV_ACCOUNTS = [
+  { email: 'johnny.rojas@kiaelmarques.com', name: 'Johnny Rojas', role: 'Admin', initials: 'JR' },
+  { email: 'manuel.pimentel@kiaelmarques.com', name: 'Manuel Pimentel', role: 'Admin', initials: 'MP' },
+  { email: 'jorge.croquer@kiaelmarques.com', name: 'Jorge Croquer', role: 'Admin', initials: 'JC' },
+  { email: 'gabriel.petit@kiaelmarques.com', name: 'Gabriel Petit', role: 'Asesor', initials: 'GP' },
+  { email: 'homar.bonilla@kiaelmarques.com', name: 'Homar Bonilla', role: 'Asesor', initials: 'HB' },
+  { email: 'heber.ibanez@kiaelmarques.com', name: 'Heber Ibáñez', role: 'Asesor', initials: 'HI' },
+  { email: 'equipo@kiaelmarques.com', name: 'Equipo General', role: 'Equipo', initials: 'EQ' },
+];
+
+const TOPIC_PILLS = [
+  { key: 'all', label: 'Todos' },
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'web', label: 'Web' },
+  { key: 'lt5k', label: 'Menos de $5,000' },
+  { key: 'b5_8', label: '$5,000 – $8,000' },
+  { key: 'gt8k', label: 'Más de $8,000 / VIP' },
+  { key: 'contado', label: 'De Contado' },
+  { key: 'banesco', label: 'Banesco' },
+  { key: 'provincial', label: 'Provincial' },
+  { key: 'usd', label: 'Financiera USD' },
+  { key: 'soluto', label: 'Soluto' },
+  { key: 'seltos', label: 'Seltos' },
+  { key: 'picanto_sonet', label: 'Picanto / Sonet' },
+];
+
+function formatWaLink(phone: string, name: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const intl = digits.startsWith('58') ? digits : digits.startsWith('0') ? '58' + digits.slice(1) : '58' + digits;
+  const text = encodeURIComponent(`Hola${name ? ' ' + name : ''}, te escribo de Kia El Marqués para ayudarte con tu consulta.`);
+  return `https://wa.me/${intl}?text=${text}`;
+}
+
+export default function OficinaVirtualPage() {
+  const [activeEmail, setActiveEmail] = useState(DEV_ACCOUNTS[0].email);
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const activeAccount = DEV_ACCOUNTS.find((a) => a.email === activeEmail) || DEV_ACCOUNTS[0];
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'muro' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team'>('muro');
+
+  // Advisor leads search & pagination
+  const [mySearch, setMySearch] = useState('');
+  const [myStatusFilter, setMyStatusFilter] = useState('all');
+  const [myPage, setMyPage] = useState(1);
+  const MY_PAGE_SIZE = 15;
+
+  // Calendar state
+  const [events, setEvents] = useState<OfficeEvent[]>([]);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
+  const [selectedDate, setSelectedDate] = useState(todayIso);
+  const [evTitle, setEvTitle] = useState('');
+  const [evType, setEvType] = useState<'cita' | 'entrega' | 'guardia' | 'vacaciones'>('cita');
+  const [evStart, setEvStart] = useState('09:00');
+  const [evEnd, setEvEnd] = useState('10:00');
+  const [evNotes, setEvNotes] = useState('');
+  const [savingEv, setSavingEv] = useState(false);
+
+  const [postTitle, setPostTitle] = useState('');
+  const [postBody, setPostBody] = useState('');
+  const [postCategory, setPostCategory] = useState('Importante');
+  const [postPinned, setPostPinned] = useState(false);
+  const [posting, setPosting] = useState(false);
+
+  const [topic, setTopic] = useState('all');
+  const [search, setSearch] = useState('');
+
+  const [openLead, setOpenLead] = useState<LeadItem | null>(null);
+  const [turns, setTurns] = useState<Array<{ author: string; text: string; at: string }>>([]);
+  const [loadingChat, setLoadingChat] = useState(false);
+
+  const loadData = useCallback(async (email: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/oficina/overview', {
+        headers: { 'x-oficina-user': email },
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error cargando la oficina virtual');
+      setData(json);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadEvents = useCallback(async (email: string) => {
+    try {
+      const res = await fetch('/api/oficina/events', { headers: { 'x-oficina-user': email }, cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok) setEvents(json.events || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData(activeEmail);
+    loadEvents(activeEmail);
+    setMyPage(1);
+  }, [activeEmail, loadData, loadEvents]);
+
+  useEffect(() => {
+    if (!data) return;
+    if (data.user.role === 'team' && activeTab !== 'muro' && activeTab !== 'calendario') setActiveTab('muro');
+    if (data.user.role === 'advisor' && (activeTab === 'admin_crm' || activeTab === 'admin_team')) setActiveTab('leads');
+  }, [data, activeTab]);
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evTitle.trim() || !selectedDate) return;
+    setSavingEv(true);
+    try {
+      const res = await fetch('/api/oficina/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-oficina-user': activeEmail },
+        body: JSON.stringify({
+          title: evTitle,
+          event_type: evType,
+          event_date: selectedDate,
+          start_time: evStart,
+          end_time: evEnd,
+          notes: evNotes,
+        }),
+      });
+      if (res.ok) {
+        setEvTitle('');
+        setEvNotes('');
+        await loadEvents(activeEmail);
+      }
+    } finally {
+      setSavingEv(false);
+    }
+  };
+
+  const handleDeleteEvent = async (id: number) => {
+    await fetch(`/api/oficina/events?id=${id}`, {
+      method: 'DELETE',
+      headers: { 'x-oficina-user': activeEmail },
+    });
+    await loadEvents(activeEmail);
+  };
+
+  const filteredMyLeads = useMemo(() => {
+    const list = data?.myLeads || [];
+    const q = mySearch.trim().toLowerCase();
+    return list.filter((l) => {
+      if (myStatusFilter !== 'all' && l.status !== myStatusFilter) return false;
+      if (!q) return true;
+      return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
+    });
+  }, [data?.myLeads, mySearch, myStatusFilter]);
+
+  const totalMyPages = Math.max(1, Math.ceil(filteredMyLeads.length / MY_PAGE_SIZE));
+  const pagedMyLeads = useMemo(() => {
+    const start = (Math.min(myPage, totalMyPages) - 1) * MY_PAGE_SIZE;
+    return filteredMyLeads.slice(start, start + MY_PAGE_SIZE);
+  }, [filteredMyLeads, myPage, totalMyPages]);
+
+  const handlePublishPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!postTitle.trim() || !postBody.trim()) return;
+    setPosting(true);
+    try {
+      const res = await fetch('/api/oficina/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-oficina-user': activeEmail },
+        body: JSON.stringify({ title: postTitle, body: postBody, category: postCategory, pinned: postPinned }),
+      });
+      if (res.ok) {
+        setPostTitle('');
+        setPostBody('');
+        setPostPinned(false);
+        await loadData(activeEmail);
+      }
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const handleDeletePost = async (id: number) => {
+    await fetch(`/api/oficina/posts?id=${id}`, {
+      method: 'DELETE',
+      headers: { 'x-oficina-user': activeEmail },
+    });
+    await loadData(activeEmail);
+  };
+
+  const handleUpdateLead = async (clientId: string, patch: { status?: string; advisorSlug?: string }) => {
+    await fetch('/api/oficina/leads', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'x-oficina-user': activeEmail },
+      body: JSON.stringify({ clientId, ...patch }),
+    });
+    await loadData(activeEmail);
+  };
+
+  const handleOpenChat = async (lead: LeadItem) => {
+    setOpenLead(lead);
+    setTurns([]);
+    setLoadingChat(true);
+    try {
+      const res = await fetch(`/api/oficina/conversation?clientId=${encodeURIComponent(lead.clientId)}`, {
+        headers: { 'x-oficina-user': activeEmail },
+      });
+      const json = await res.json();
+      if (res.ok) setTurns(json.turns || []);
+    } finally {
+      setLoadingChat(false);
+    }
+  };
+
+  const filteredAdminLeads = useMemo(() => {
+    const list = data?.allLeads || [];
+    const q = search.trim().toLowerCase();
+    return list.filter((l) => {
+      if (topic !== 'all' && !l.tags.includes(topic)) return false;
+      if (!q) return true;
+      return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
+    });
+  }, [data?.allLeads, topic, search]);
+
+  const exportCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      'Nombre,Instagram,WhatsApp,Modelo,Banco,Inicial_USD,Asesor,Estado,Extracto',
+      ...filteredAdminLeads.map((l) =>
+        [l.name, l.username ? '@' + l.username : '', l.whatsapp, l.model, l.lender, l.initialUsd ?? '', l.advisorSlug ?? '', l.status, l.snippet]
+          .map(esc)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `kia_oficina_leads_${topic}.csv`;
+    a.click();
+  };
+
+  return (
+    <div className="of-root">
+      <header className="of-topbar">
+        <div className="of-topbar-inner">
+          <div className="of-brand">
+            <svg viewBox="0 9.15 24 5.65" className="of-logo" aria-label="Kia">
+              <path d="M13.923 14.175c0 .046.015.072.041.072a.123.123 0 0 0 .058-.024l7.48-4.854a.72.72 0 0 1 .432-.13h1.644c.252 0 .422.168.422.42v3.139c0 .38-.084.6-.42.801l-1.994 1.2a.137.137 0 0 1-.067.024c-.024 0-.048-.019-.048-.088v-3.663c0-.043-.012-.071-.041-.071a.113.113 0 0 0-.058.024l-5.466 3.551a.733.733 0 0 1-.42.127h-3.624c-.254 0-.422-.168-.422-.422V9.757c0-.033-.015-.064-.044-.064a.118.118 0 0 0-.057.024L7.732 11.88c-.036.024-.046.041-.046.058 0 .014.008.029.032.055l2.577 2.575c.034.034.058.06.058.089 0 .024-.039.043-.084.043H7.94c-.183 0-.324-.026-.423-.125l-1.562-1.56a.067.067 0 0 0-.048-.024.103.103 0 0 0-.048.015l-2.61 1.57a.72.72 0 0 1-.423.122H.425C.168 14.7 0 14.53 0 14.279v-3.08c0-.38.084-.6.422-.8L2.43 9.192a.103.103 0 0 1 .052-.016c.032 0 .048.03.048.1V13.4c0 .043.01.063.041.063a.144.144 0 0 0 .06-.024L9.407 9.36a.733.733 0 0 1 .446-.124h3.648c.252 0 .422.168.422.42l-.002 4.518z" />
+            </svg>
+            <span className="of-divider" />
+            <div>
+              <div className="of-title">Oficina Virtual</div>
+              <div className="of-subtitle">Kia El Marqués · Google Workspace</div>
+            </div>
+          </div>
+
+          <div className="of-role-wrap">
+            <button
+              type="button"
+              className="of-role-trigger"
+              onClick={() => setRoleMenuOpen((v) => !v)}
+            >
+              <span className="of-avatar">{activeAccount.initials}</span>
+              <span className="of-role-meta">
+                <span className="of-role-name" style={{ display: 'block' }}>{activeAccount.name}</span>
+                <span className="of-role-sub" style={{ display: 'block' }}>{activeAccount.role}</span>
+              </span>
+              <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 4 }}>▾</span>
+            </button>
+
+            {roleMenuOpen && (
+              <div className="of-role-menu" onMouseLeave={() => setRoleMenuOpen(false)}>
+                <div className="of-role-group">Dirección (Admin)</div>
+                {DEV_ACCOUNTS.filter((a) => a.role === 'Admin').map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    className={`of-role-item ${acc.email === activeEmail ? 'of-role-item-active' : ''}`}
+                    onClick={() => { setActiveEmail(acc.email); setRoleMenuOpen(false); }}
+                  >
+                    <span>{acc.name}</span>
+                    {acc.email === activeEmail && <span style={{ color: '#0284C7', fontWeight: 800 }}>✓</span>}
+                  </button>
+                ))}
+                <div className="of-role-group">Asesores Comerciales</div>
+                {DEV_ACCOUNTS.filter((a) => a.role === 'Asesor').map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    className={`of-role-item ${acc.email === activeEmail ? 'of-role-item-active' : ''}`}
+                    onClick={() => { setActiveEmail(acc.email); setRoleMenuOpen(false); }}
+                  >
+                    <span>{acc.name}</span>
+                    {acc.email === activeEmail && <span style={{ color: '#0284C7', fontWeight: 800 }}>✓</span>}
+                  </button>
+                ))}
+                <div className="of-role-group">Resto del Equipo</div>
+                {DEV_ACCOUNTS.filter((a) => a.role === 'Equipo').map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    className={`of-role-item ${acc.email === activeEmail ? 'of-role-item-active' : ''}`}
+                    onClick={() => { setActiveEmail(acc.email); setRoleMenuOpen(false); }}
+                  >
+                    <span>{acc.name}</span>
+                    {acc.email === activeEmail && <span style={{ color: '#0284C7', fontWeight: 800 }}>✓</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="of-main">
+        {error && <div className="of-card" style={{ borderColor: '#FCA5A5', color: '#991B1B' }}>{error}</div>}
+
+        {/* ACCESOS DIRECTOS */}
+        <section className="of-quick-grid">
+          <a href="https://inventario.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+            <div>
+              <div className="of-quick-kicker">Acceso directo</div>
+              <div className="of-quick-title">Inventario Kia</div>
+              <div className="of-quick-desc">Disponibilidad, precios y proformas</div>
+            </div>
+            <span className="of-quick-arrow">↗</span>
+          </a>
+
+          <a href="https://recepcion.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+            <div>
+              <div className="of-quick-kicker">Acceso directo</div>
+              <div className="of-quick-title">Recepción de Unidades</div>
+              <div className="of-quick-desc">Gandolas, fotos e inspecciones</div>
+            </div>
+            <span className="of-quick-arrow">↗</span>
+          </a>
+
+          {data?.myAdvisorCard ? (
+            <a
+              href={data.myAdvisorCard.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="of-quick-card of-quick-light"
+            >
+              <div>
+                <div className="of-quick-kicker">Mi Perfil de Asesor</div>
+                <div className="of-quick-title">{data.user.name}</div>
+                <div className="of-quick-desc">{data.user.email}</div>
+              </div>
+              <span className="of-quick-arrow">↗</span>
+            </a>
+          ) : (
+            <div className="of-session-card">
+              <div className="of-session-top">
+                <span className="of-quick-kicker">Sesión activa</span>
+                <span className="of-badge-role">
+                  {data?.user.role === 'admin' ? 'Admin' : 'Equipo'}
+                </span>
+              </div>
+              <div>
+                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 8 }}>{data?.user.name || 'Cargando...'}</div>
+                <div className="of-muted">{data?.user.email}</div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* TABS */}
+        <nav className="of-tabs">
+          <button onClick={() => setActiveTab('muro')} className={`of-tab ${activeTab === 'muro' ? 'of-tab-active' : ''}`}>
+            Inicio · Muro & Noticias
+          </button>
+
+          <button onClick={() => setActiveTab('calendario')} className={`of-tab ${activeTab === 'calendario' ? 'of-tab-active' : ''}`}>
+            Calendario ({events.length})
+          </button>
+
+          {data?.user.role === 'advisor' && (
+            <button onClick={() => setActiveTab('leads')} className={`of-tab ${activeTab === 'leads' ? 'of-tab-active' : ''}`}>
+              Mis Leads ({data.myLeads?.length ?? 0})
+            </button>
+          )}
+
+          {data?.user.role === 'admin' && (
+            <>
+              <button onClick={() => setActiveTab('admin_crm')} className={`of-tab ${activeTab === 'admin_crm' ? 'of-tab-active' : ''}`}>
+                CRM & Meta Ads ({data.allLeads?.length ?? 0})
+              </button>
+              <button onClick={() => setActiveTab('admin_team')} className={`of-tab ${activeTab === 'admin_team' ? 'of-tab-active' : ''}`}>
+                Asignaciones por Asesor
+              </button>
+            </>
+          )}
+        </nav>
+
+        {loading && !data && <div className="of-card" style={{ textAlign: 'center' }}>Cargando datos en vivo de Kia El Marqués...</div>}
+
+        {/* TAB MURO & INVENTARIO */}
+        {data && activeTab === 'muro' && (
+          <div className="of-two-col">
+            <div className="of-col-stack">
+              <div className="of-section-head">
+                <h2 className="of-h2">Muro de la Empresa</h2>
+                <span className="of-muted">{data.posts.length} comunicados</span>
+              </div>
+
+              {data.user.role === 'admin' && (
+                <form onSubmit={handlePublishPost} className="of-card of-form">
+                  <div className="of-quick-kicker">Publicar comunicado en el muro</div>
+                  <input className="of-input" type="text" placeholder="Título del aviso..." value={postTitle} onChange={(e) => setPostTitle(e.target.value)} required />
+                  <div className="of-pills-wrap" style={{ margin: 0 }}>
+                    {['Importante', 'Inventario', 'Bancos', 'General'].map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setPostCategory(cat)}
+                        className={`of-topic-btn ${postCategory === cat ? 'of-topic-btn-active' : ''}`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea className="of-textarea" rows={3} placeholder="Escribe la información que verá todo el equipo..." value={postBody} onChange={(e) => setPostBody(e.target.value)} required />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={postPinned} onChange={(e) => setPostPinned(e.target.checked)} />
+                      Fijar arriba en el muro
+                    </label>
+                    <button type="submit" disabled={posting} className="of-btn-primary">
+                      {posting ? 'Publicando...' : 'Publicar en el muro'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {data.posts.map((post) => (
+                <article key={post.id} className="of-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                    <div className="of-post-meta">
+                      {post.pinned && <span className="of-pill of-pill-dark">Fijado</span>}
+                      <span className="of-pill of-pill-gray">{post.category}</span>
+                      <span>
+                        {post.author_name} · {new Date(post.created_at).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    {data.user.role === 'admin' && (
+                      <button onClick={() => handleDeletePost(post.id)} className="of-btn-outline" style={{ padding: '4px 8px', fontSize: 11 }}>
+                        Eliminar
+                      </button>
+                    )}
+                  </div>
+                  <h3 className="of-post-title">{post.title}</h3>
+                  <p className="of-post-body">{post.body}</p>
+                </article>
+              ))}
+            </div>
+
+            <div className="of-col-stack">
+              <div className="of-card">
+                <h2 className="of-h2" style={{ marginBottom: 12 }}>Semáforo de Inventario</h2>
+                <div className="of-inv-grid">
+                  {data.inventory.map((item) => (
+                    <div key={item.model} className="of-inv-item">
+                      <div className="of-inv-top">
+                        <strong style={{ fontSize: 14 }}>{item.model}</strong>
+                        <span className={`of-pill ${item.status === 'green' ? 'of-pill-green' : 'of-pill-amber'}`}>
+                          <span className={`of-dot ${item.status === 'green' ? 'of-dot-green' : 'of-dot-yellow'}`} />
+                          {item.units}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, fontWeight: 700, marginTop: 6 }}>{item.label}</div>
+                      <div className="of-muted" style={{ marginTop: 2 }}>{item.price}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="of-card">
+                <h2 className="of-h2" style={{ marginBottom: 10 }}>Matriz Bancaria Vigente</h2>
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: '#334155', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <li><strong>Provincial (Bs.):</strong> Hasta 90% personas naturales · Plazo 12–48 meses.</li>
+                  <li><strong>Banesco (Bs.):</strong> CrediCarro hasta 70% · Evaluación directa con ejecutivo.</li>
+                  <li><strong>Mercantil (Bs.):</strong> Financiamiento en UVC · Planilla con ejecutivo bancario.</li>
+                  <li><strong>Financieras Aliadas (USD):</strong> IGF / Carvia hasta 75% · Gestión directa con asesor.</li>
+                </ul>
+                {data.myAdvisorCard && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div style={{ fontSize: 12 }}>
+                      <strong>Tu enlace personal</strong>
+                      <div className="of-muted">{data.myAdvisorCard.url}</div>
+                    </div>
+                    <button onClick={() => navigator.clipboard?.writeText(data.myAdvisorCard!.url)} className="of-btn-primary" style={{ padding: '7px 12px', fontSize: 12 }}>
+                      Copiar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB CALENDARIO (TODOS) */}
+        {data && activeTab === 'calendario' && (() => {
+          const firstDay = new Date(calMonth.year, calMonth.month, 1);
+          const daysInMonth = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
+          const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+          const monthLabel = firstDay.toLocaleDateString('es-VE', { month: 'long', year: 'numeric' });
+          const pad2 = (n: number) => String(n).padStart(2, '0');
+          const dayEvents = events.filter((ev) => ev.event_date === selectedDate);
+
+          return (
+            <div className="of-two-col">
+              <div className="of-card">
+                <div className="of-section-head">
+                  <h2 className="of-h2" style={{ textTransform: 'capitalize' }}>{monthLabel}</h2>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      onClick={() => setCalMonth((m) => (m.month === 0 ? { year: m.year - 1, month: 11 } : { year: m.year, month: m.month - 1 }))}
+                    >
+                      ← Anterior
+                    </button>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      onClick={() => setCalMonth((m) => (m.month === 11 ? { year: m.year + 1, month: 0 } : { year: m.year, month: m.month + 1 }))}
+                    >
+                      Siguiente →
+                    </button>
+                  </div>
+                </div>
+
+                <div className="of-cal-grid">
+                  {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((d) => (
+                    <div key={d} className="of-cal-dow">{d}</div>
+                  ))}
+                  {Array.from({ length: startOffset }).map((_, i) => (
+                    <div key={`empty-${i}`} className="of-cal-day of-cal-day-empty" />
+                  ))}
+                  {Array.from({ length: daysInMonth }).map((_, idx) => {
+                    const dayNum = idx + 1;
+                    const iso = `${calMonth.year}-${pad2(calMonth.month + 1)}-${pad2(dayNum)}`;
+                    const evs = events.filter((e) => e.event_date === iso);
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => setSelectedDate(iso)}
+                        className={`of-cal-day ${selectedDate === iso ? 'of-cal-day-selected' : ''}`}
+                      >
+                        <span className="of-cal-num">{dayNum}</span>
+                        {evs.slice(0, 2).map((ev) => (
+                          <span key={ev.id} className={`of-cal-chip of-ev-${ev.event_type}`}>
+                            {ev.start_time} {ev.title}
+                          </span>
+                        ))}
+                        {evs.length > 2 && <span className="of-muted" style={{ fontSize: 10 }}>+{evs.length - 2} más</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="of-col-stack">
+                <form onSubmit={handleCreateEvent} className="of-card of-form">
+                  <div className="of-quick-kicker">Agendar evento · {selectedDate}</div>
+                  <input
+                    className="of-input"
+                    type="text"
+                    placeholder="Ej. Entrega Soluto MT · Cita cliente..."
+                    value={evTitle}
+                    onChange={(e) => setEvTitle(e.target.value)}
+                    required
+                  />
+                  <div className="of-pills-wrap" style={{ margin: 0 }}>
+                    {EVENT_TYPES.map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setEvType(t.key)}
+                        className={`of-topic-btn ${evType === t.key ? 'of-topic-btn-active' : ''}`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="of-form-row">
+                    <input className="of-input" type="time" value={evStart} onChange={(e) => setEvStart(e.target.value)} />
+                    <input className="of-input" type="time" value={evEnd} onChange={(e) => setEvEnd(e.target.value)} />
+                  </div>
+                  <input
+                    className="of-input"
+                    type="text"
+                    placeholder="Notas opcionales (modelo, cliente, sede...)"
+                    value={evNotes}
+                    onChange={(e) => setEvNotes(e.target.value)}
+                  />
+                  <button type="submit" disabled={savingEv} className="of-btn-primary">
+                    {savingEv ? 'Guardando...' : 'Guardar en el calendario'}
+                  </button>
+                </form>
+
+                <div className="of-card of-col-stack">
+                  <div className="of-section-head" style={{ marginBottom: 0 }}>
+                    <h3 className="of-h2" style={{ fontSize: 15 }}>Eventos del {selectedDate}</h3>
+                    <span className="of-muted">{dayEvents.length}</span>
+                  </div>
+                  {!dayEvents.length ? (
+                    <p className="of-muted" style={{ margin: 0 }}>No hay eventos agendados para este día.</p>
+                  ) : (
+                    dayEvents.map((ev) => {
+                      const canDelete = data.user.role === 'admin' || ev.creator_email.toLowerCase() === data.user.email.toLowerCase();
+                      const meta = EVENT_TYPES.find((t) => t.key === ev.event_type) || EVENT_TYPES[0];
+                      return (
+                        <div key={ev.id} style={{ border: '1px solid #E2E8F0', borderRadius: 10, padding: 12, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className={`of-pill ${meta.cls}`}>{meta.label}</span>
+                              <span className="of-muted">{ev.start_time} – {ev.end_time}</span>
+                            </div>
+                            <div style={{ fontWeight: 700, fontSize: 14, marginTop: 4 }}>{ev.title}</div>
+                            <div className="of-muted">Por {ev.creator_name}{ev.notes ? ` · ${ev.notes}` : ''}</div>
+                          </div>
+                          {canDelete && (
+                            <button type="button" onClick={() => handleDeleteEvent(ev.id)} className="of-btn-outline" style={{ alignSelf: 'flex-start', padding: '4px 8px', fontSize: 11 }}>
+                              Eliminar
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* TAB MIS LEADS (ASESOR) */}
+        {data && data.user.role === 'advisor' && activeTab === 'leads' && (
+          <section className="of-card of-col-stack">
+            <div className="of-section-head" style={{ marginBottom: 0 }}>
+              <div>
+                <h2 className="of-h2">Mis Leads Asignados</h2>
+                <div className="of-muted">Solo ves los clientes asignados a ti por el bot o por gerencia.</div>
+              </div>
+              <span className="of-pill of-pill-dark">{filteredMyLeads.length} leads</span>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+              <input
+                className="of-input"
+                style={{ maxWidth: 380 }}
+                type="text"
+                value={mySearch}
+                onChange={(e) => { setMySearch(e.target.value); setMyPage(1); }}
+                placeholder="Buscar por nombre, @usuario, WhatsApp, modelo o banco..."
+              />
+              <div className="of-pills-wrap" style={{ margin: 0 }}>
+                {[
+                  { key: 'all', label: 'Todos' },
+                  { key: 'pendiente', label: 'Pendiente' },
+                  { key: 'contactado', label: 'Contactado' },
+                  { key: 'en_gestion', label: 'En gestión' },
+                  { key: 'cerrado', label: 'Cerrado' },
+                ].map((st) => (
+                  <button
+                    key={st.key}
+                    type="button"
+                    onClick={() => { setMyStatusFilter(st.key); setMyPage(1); }}
+                    className={`of-topic-btn ${myStatusFilter === st.key ? 'of-topic-btn-active' : ''}`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {!pagedMyLeads.length ? (
+              <p className="of-muted" style={{ textAlign: 'center', padding: 24 }}>No hay leads que coincidan con tu búsqueda.</p>
+            ) : (
+              <>
+              {pagedMyLeads.map((lead) => {
+                const cleanSnippet = (lead.snippet || '')
+                  .replace(/\[(?:ig_post|template)\]\s*\|?\s*/gi, '')
+                  .replace(/^\s*\|\s*|\s*\|\s*$/g, '')
+                  .trim();
+                return (
+                <div key={lead.clientId} className="of-lead-row">
+                  <div className="of-lead-info">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className={`of-pill ${lead.source === 'web' ? 'of-pill-dark' : 'of-pill-gray'}`}>
+                        {lead.source === 'web' ? 'Web' : 'IG'}
+                      </span>
+                      <strong style={{ fontSize: 14 }}>{lead.name || (lead.username ? `@${lead.username}` : 'Cliente')}</strong>
+                      {lead.name && lead.username && <span className="of-muted">@{lead.username}</span>}
+                    </div>
+                    {(lead.initialUsd || lead.model || lead.lender) && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
+                        {lead.initialUsd && <span className="of-pill of-pill-green">USD {lead.initialUsd.toLocaleString()}</span>}
+                        {lead.model && <span className="of-pill of-pill-gray">{lead.model}</span>}
+                        {lead.lender && <span className="of-pill of-pill-sky">{lead.lender}</span>}
+                      </div>
+                    )}
+                    <div className="of-lead-snippet">{cleanSnippet || 'Sin extracto de conversación'}</div>
+                  </div>
+                  <div className="of-lead-actions">
+                    <select className="of-select" style={{ padding: '7px 8px', fontSize: 12 }} value={lead.status} onChange={(e) => handleUpdateLead(lead.clientId, { status: e.target.value })}>
+                      <option value="pendiente">Pendiente</option>
+                      <option value="contactado">Contactado</option>
+                      <option value="en_gestion">En gestión</option>
+                      <option value="cerrado">Cerrado</option>
+                    </select>
+                    {lead.source === 'instagram' ? (
+                      <button onClick={() => handleOpenChat(lead)} className="of-btn-outline" style={{ textAlign: 'center' }}>Ver chat</button>
+                    ) : (
+                      <span className="of-btn-disabled">Form Web</span>
+                    )}
+                    {lead.whatsapp ? (
+                      <a href={formatWaLink(lead.whatsapp, lead.name)} target="_blank" rel="noopener noreferrer" className="of-btn-green" style={{ justifyContent: 'center' }}>
+                        WhatsApp ↗
+                      </a>
+                    ) : (
+                      <span className="of-btn-disabled">Sin tel.</span>
+                    )}
+                  </div>
+                </div>
+                );
+              })}
+              {totalMyPages > 1 && (
+                <div className="of-pagination">
+                  <span className="of-muted">
+                    Mostrando {(Math.min(myPage, totalMyPages) - 1) * MY_PAGE_SIZE + 1}–{Math.min(Math.min(myPage, totalMyPages) * MY_PAGE_SIZE, filteredMyLeads.length)} de {filteredMyLeads.length} leads
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      disabled={myPage <= 1}
+                      onClick={() => setMyPage((p) => Math.max(1, p - 1))}
+                    >
+                      ← Anterior
+                    </button>
+                    <span style={{ fontSize: 12, fontWeight: 700 }}>
+                      Página {Math.min(myPage, totalMyPages)} de {totalMyPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      disabled={myPage >= totalMyPages}
+                      onClick={() => setMyPage((p) => Math.min(totalMyPages, p + 1))}
+                    >
+                      Siguiente →
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
+            )}
+          </section>
+        )}
+
+        {/* TAB CRM & META ADS (ADMIN) */}
+        {data && data.user.role === 'admin' && activeTab === 'admin_crm' && (
+          <div className="of-col-stack">
+            <section className="of-kpi-grid">
+              <div className="of-card">
+                <div className="of-quick-kicker">Bot 24h (Respuestas)</div>
+                <div className="of-kpi-val">{data.botHealth?.agent24h ?? 0}</div>
+                <div className="of-muted">{data.botHealth?.client24h ?? 0} mensajes recibidos</div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Leads Calificados</div>
+                <div className="of-kpi-val">{data.allLeads?.length ?? 0}</div>
+                <div className="of-muted">Tel / Nombre / Presupuesto</div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Inversión Meta (Mes)</div>
+                <div className="of-kpi-val">{data.metaSummary ? `$${data.metaSummary.spendUsd.toFixed(0)}` : 'Solo Admin'}</div>
+                <div className="of-muted">{data.metaSummary ? `Alcance: ${data.metaSummary.reach.toLocaleString()}` : 'Privado Dirección'}</div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Clicks / Conv. Meta</div>
+                <div className="of-kpi-val">{data.metaSummary ? data.metaSummary.clicks.toLocaleString() : '—'}</div>
+                <div className="of-muted">{data.metaSummary ? `${data.metaSummary.leads} conversaciones` : 'Privado Dirección'}</div>
+              </div>
+            </section>
+
+            <section className="of-card">
+              <div className="of-section-head">
+                <div>
+                  <h2 className="of-h2">CRM Rápido de Tópicos (En Vivo)</h2>
+                  <div className="of-muted">Filtra por presupuesto, banco o modelo, asigna asesores o exporta CSV.</div>
+                </div>
+                <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
+              </div>
+
+              <div className="of-pills-wrap">
+                {TOPIC_PILLS.map((p) => {
+                  const cnt = p.key === 'all' ? (data.allLeads?.length ?? 0) : (data.allLeads || []).filter((l) => l.tags.includes(p.key)).length;
+                  return (
+                    <button key={p.key} onClick={() => setTopic(p.key)} className={`of-topic-btn ${topic === p.key ? 'of-topic-btn-active' : ''}`}>
+                      {p.label} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input className="of-input" style={{ maxWidth: 420 }} type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre, @usuario, WhatsApp, banco o modelo..." />
+
+              <div className="of-table-wrap">
+                <table className="of-table">
+                  <thead>
+                    <tr>
+                      <th>Cliente</th>
+                      <th>WhatsApp</th>
+                      <th>Modelo / Banco / Inicial</th>
+                      <th>Asesor</th>
+                      <th>Estado</th>
+                      <th>Chat</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAdminLeads.slice(0, 120).map((lead) => (
+                      <tr key={lead.clientId}>
+                        <td>
+                          <strong>{lead.name || '—'}</strong>
+                          <div className="of-muted">{lead.username ? `@${lead.username}` : lead.clientId}</div>
+                        </td>
+                        <td style={{ fontFamily: 'monospace' }}>{lead.whatsapp || '—'}</td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {lead.initialUsd && <span className="of-pill of-pill-green">${lead.initialUsd.toLocaleString()}</span>}
+                            {lead.model && <span className="of-pill of-pill-gray">{lead.model}</span>}
+                            {lead.lender && <span className="of-pill of-pill-sky">{lead.lender}</span>}
+                          </div>
+                        </td>
+                        <td>
+                          <select className="of-select" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={lead.advisorSlug || ''} onChange={(e) => handleUpdateLead(lead.clientId, { advisorSlug: e.target.value })}>
+                            <option value="">Sin asignar</option>
+                            {data.advisors.map((a) => (
+                              <option key={a.slug} value={a.slug}>{a.name}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          <select className="of-select" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={lead.status} onChange={(e) => handleUpdateLead(lead.clientId, { status: e.target.value })}>
+                            <option value="pendiente">Pendiente</option>
+                            <option value="contactado">Contactado</option>
+                            <option value="en_gestion">En gestión</option>
+                            <option value="cerrado">Cerrado</option>
+                          </select>
+                        </td>
+                        <td>
+                          {lead.source === 'instagram' ? (
+                            <button onClick={() => handleOpenChat(lead)} className="of-btn-outline">Ver</button>
+                          ) : (
+                            <span className="of-pill of-pill-dark">Web</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* TAB ASIGNACIONES POR ASESOR (ADMIN) */}
+        {data && data.user.role === 'admin' && activeTab === 'admin_team' && (
+          <section className="of-card">
+            <h2 className="of-h2">Asignaciones y Gestión por Asesor</h2>
+            <p className="of-muted" style={{ marginTop: 4, marginBottom: 16 }}>Vista exclusiva de Dirección: cuántos leads tiene asignados cada asesor y su estado actual.</p>
+            <div className="of-advisor-grid">
+              {(data.advisorSummary || []).map((adv) => (
+                <div key={adv.slug} className="of-card" style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: 15 }}>{adv.name}</strong>
+                    <span className="of-pill of-pill-dark">{adv.total} leads</span>
+                  </div>
+                  <div className="of-stat-grid">
+                    <div className="of-stat-box of-pill-amber">{adv.pendiente} Pendientes</div>
+                    <div className="of-stat-box of-pill-sky">{adv.contactado} Contactados</div>
+                    <div className="of-stat-box of-pill-gray">{adv.en_gestion} En gestión</div>
+                    <div className="of-stat-box of-pill-green">{adv.cerrado} Cerrados</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* MODAL CONVERSACIÓN */}
+      {openLead && (
+        <div className="of-modal-backdrop" onClick={() => setOpenLead(null)}>
+          <div className="of-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="of-modal-head">
+              <div>
+                <strong style={{ fontSize: 15 }}>{openLead.name || `@${openLead.username}`}</strong>
+                <div style={{ fontSize: 12, opacity: 0.75 }}>
+                  {openLead.whatsapp || 'Sin WhatsApp'} · {openLead.model || 'Modelo por definir'} {openLead.initialUsd ? `· USD ${openLead.initialUsd.toLocaleString()}` : ''}
+                </div>
+              </div>
+              <button onClick={() => setOpenLead(null)} className="of-btn-outline" style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'transparent' }}>
+                Cerrar
+              </button>
+            </div>
+            <div className="of-modal-body">
+              {loadingChat ? (
+                <div className="of-muted" style={{ textAlign: 'center', padding: 24 }}>Cargando conversación...</div>
+              ) : (
+                turns.map((t, idx) => (
+                  <div key={idx} className={`of-bubble ${t.author === 'client' ? 'of-bubble-client' : 'of-bubble-agent'}`}>
+                    <div>{t.text}</div>
+                    <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>
+                      {t.author} · {new Date(t.at).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
