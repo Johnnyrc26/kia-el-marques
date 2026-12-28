@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getStore } from '@netlify/blobs';
+import { getOfficePool } from '@/lib/oficina-db';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -477,6 +478,171 @@ function summarizeConversation(c: any): StoredConvSummary | null {
   };
 }
 
+async function loadDmsFromPostgres(): Promise<Record<string, StoredConvSummary> | null> {
+  if (!process.env.DATABASE_URL) return null;
+  try {
+    const pool = getOfficePool();
+    const res = await pool.query(`
+      WITH latest_turn AS (
+        SELECT DISTINCT ON (t.client_id)
+          t.client_id,
+          t.author AS last_author,
+          t.text AS last_text,
+          t.at AS last_at
+        FROM turns t
+        ORDER BY t.client_id, t.at DESC
+      ),
+      latest_brand AS (
+        SELECT DISTINCT ON (t.client_id)
+          t.client_id,
+          t.text AS last_brand_text
+        FROM turns t
+        WHERE t.author IN ('agent', 'human')
+        ORDER BY t.client_id, t.at DESC
+      ),
+      agg AS (
+        SELECT
+          t.client_id,
+          COUNT(*)::int AS total_msgs,
+          COUNT(*) FILTER (WHERE t.author = 'client')::int AS user_msgs,
+          STRING_AGG(CASE WHEN t.author = 'client' THEN t.text ELSE NULL END, ' · ' ORDER BY t.at ASC) AS user_text,
+          STRING_AGG(CASE WHEN t.author IN ('agent', 'human') THEN t.text ELSE NULL END, ' ' ORDER BY t.at ASC) AS brand_text
+        FROM turns t
+        GROUP BY t.client_id
+      )
+      SELECT
+        cl.id::text AS id,
+        COALESCE(cl.username, '') AS username,
+        p.draft,
+        lt.last_author,
+        lt.last_text,
+        lt.last_at,
+        lb.last_brand_text,
+        a.total_msgs,
+        a.user_msgs,
+        a.user_text,
+        a.brand_text
+      FROM clients cl
+      INNER JOIN agg a ON a.client_id = cl.id
+      LEFT JOIN latest_turn lt ON lt.client_id = cl.id
+      LEFT JOIN latest_brand lb ON lb.client_id = cl.id
+      LEFT JOIN instagram_financing_preferences p ON p.client_id = cl.id
+      WHERE LOWER(COALESCE(cl.username, '')) NOT IN ('kiaelmarques', 'yorchcroquer', 'manuelpimentel', 'johnnyrc')
+      ORDER BY lt.last_at DESC NULLS LAST
+    `);
+
+    const records: Record<string, StoredConvSummary> = {};
+    for (const row of res.rows) {
+      const username = String(row.username || '').trim();
+      if (!username || EXCLUDED_ACCOUNTS.has(username.toLowerCase())) continue;
+
+      const draft = (row.draft && typeof row.draft === 'object') ? row.draft : {};
+      const userText = String(row.user_text || '');
+      const brandText = String(row.brand_text || '');
+      const userTextLower = userText.toLowerCase();
+      const brandTextLower = brandText.toLowerCase();
+      const allText = `${userTextLower} ${brandTextLower}`;
+      const lastBrandMsg = String(row.last_brand_text || '').toLowerCase();
+      const lastFrom: 'brand' | 'user' = row.last_author === 'client' ? 'user' : 'brand';
+
+      let advisorAssigned: string | null = null;
+      for (const [advName, kws] of Object.entries(ADVISOR_KEYWORDS)) {
+        if (kws.some((k) => brandTextLower.includes(k))) {
+          advisorAssigned = advName;
+          break;
+        }
+      }
+
+      const models: string[] = [];
+      const draftModel = String(draft.vehicleModel || '').toLowerCase();
+      for (const [modelName, kws] of Object.entries(MODEL_KEYWORDS)) {
+        if (kws.some((k) => allText.includes(k) || draftModel.includes(k))) {
+          models.push(modelName);
+        }
+      }
+
+      const draftLender = String(draft.lender || '').toLowerCase();
+      const banks: string[] = [];
+      if (/banesco|credicarro/.test(userTextLower) || draftLender.includes('banesco')) banks.push('Banesco');
+      if (/provincial|bbva/.test(userTextLower) || draftLender.includes('provincial')) banks.push('Provincial');
+      if (/mercantil/.test(userTextLower) || draftLender.includes('mercantil')) banks.push('Mercantil');
+      if (/financiera|aliad[ao]|d[oó]lares|usd|privada/.test(userTextLower) || /usd|igf|carvia|financiera/.test(draftLender)) {
+        banks.push('Financiera USD');
+      }
+
+      const objections: string[] = [];
+      if (/inicial|cuota|mensual|financ|cr[eé]dito|plazo|porcentaje/.test(userTextLower)) objections.push('Inicial y cuotas');
+      if (/banesco|provincial|mercantil|banco|bol[ií]vares|bcv|financiera/.test(userTextLower)) objections.push('Banco / Moneda (Bs vs USD)');
+      if (/disponib|entrega|inmediata|colores|cuando llega|cu[aá]ndo llega|showroom|verlo|visita/.test(userTextLower)) objections.push('Disponibilidad y entrega');
+      if (/requisito|rif|c[eé]dula|planilla|ingreso|constancia|recibo|jur[ií]dic|natural|cuenta/.test(userTextLower)) objections.push('Requisitos y recaudos');
+      if (/precio|cu[aá]nto|cuesta|valor|cotiz|proforma/.test(userTextLower)) objections.push('Precio / Cotización');
+      if (/autom[aá]tic|sincr[oó]nic|manual|caja|at\b|mt\b/.test(userTextLower)) objections.push('Transmisión (AT vs MT)');
+      if (/usado|parte de pago|reciben|cambio|vender mi|entregar mi/.test(userTextLower)) objections.push('Carro usado / Parte de pago');
+
+      const mentionsAT = /\b(autom[aá]tic[oa]|at|caja autom[aá]tica)\b/i.test(userTextLower);
+      const mentionsMT = /\b(sincr[oó]nic[oa]|mt|manual|est[aá]ndar)\b/i.test(userTextLower);
+
+      const userTextsArr = userText ? userText.split(' · ').filter(Boolean) : [];
+      const phone = String(draft.whatsapp || '').trim() || extractPhone(userText);
+      const draftAmt = Number(draft.maxInitialUsd);
+      const amt = Number.isFinite(draftAmt) && draftAmt > 0 ? draftAmt : extractBudgetUSD(userTextsArr);
+      const name = String(draft.name || '').trim() || extractName(userTextsArr);
+      const isContado = /\b(de contado|al contado|en efectivo|pago total|pago completo|sin financiamiento|sin cr[eé]dito)\b/i.test(userTextLower);
+
+      const botPaused =
+        lastFrom === 'brand' &&
+        !/kiaelmarques\.com\/asesor\/|wa\.me\//i.test(lastBrandMsg) &&
+        /sigo pendiente de confirmarte|d[eé]jame confirmarlo|dame un momento para confirmar|confirmar el precio con el equipo|pendiente de confirmarte/i.test(
+          lastBrandMsg
+        );
+
+      const tags: string[] = [];
+      if (amt !== null) {
+        if (amt < 5000) tags.push('lt5k');
+        else if (amt <= 8000) tags.push('b5_8');
+        else tags.push('gt8k');
+      }
+      if (isContado) tags.push('contado');
+      if (banks.includes('Banesco')) tags.push('banesco');
+      if (banks.includes('Provincial')) tags.push('provincial');
+      if (banks.includes('Mercantil')) tags.push('mercantil');
+      if (banks.includes('Financiera USD')) tags.push('usd');
+      if (/soluto/.test(allText) || draftModel.includes('soluto')) tags.push('soluto');
+      if (/seltos|selto/.test(allText) || draftModel.includes('seltos')) tags.push('seltos');
+      if (/picanto|sonet/.test(allText) || /picanto|sonet/.test(draftModel)) tags.push('picanto_sonet');
+      if (/tasman|pickup|4x4/.test(allText) || draftModel.includes('tasman')) tags.push('tasman');
+      if (mentionsAT) tags.push('at');
+
+      records[row.id] = {
+        id: row.id,
+        username,
+        name,
+        phone,
+        amt,
+        tags,
+        models,
+        banks,
+        objections,
+        updated: row.last_at ? new Date(row.last_at).toISOString() : '',
+        snippet: userText.slice(0, 180),
+        lastMessage: String(row.last_text || '').trim().slice(0, 150),
+        advisorAssigned,
+        msgCount: Number(row.total_msgs || 0),
+        multiTurn: Number(row.user_msgs || 0) >= 2,
+        lastFrom,
+        botPaused,
+        isContado,
+        mentionsMT,
+        mentionsAT,
+      };
+    }
+    return records;
+  } catch (err) {
+    console.error('[intelligence] Postgres DM load failed, falling back to Meta API:', err);
+    return null;
+  }
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const authHeader = request.headers.get('authorization') || searchParams.get('adminKey');
@@ -619,94 +785,108 @@ export async function GET(request: Request) {
       } catch {}
     })();
 
-    const [pageToken, indexState] = await Promise.all([pageTokenPromise, indexPromise, commentsPromise]);
-    const records = indexState.records;
+    const pgDmsPromise = loadDmsFromPostgres();
+
+    const [pgRecords, pageToken, indexState] = await Promise.all([
+      pgDmsPromise,
+      process.env.DATABASE_URL ? Promise.resolve(token) : pageTokenPromise,
+      process.env.DATABASE_URL ? Promise.resolve({ records: {}, backfillCursor: null, backfillComplete: true }) : indexPromise,
+      commentsPromise,
+    ]);
+
+    let records: Record<string, StoredConvSummary>;
     let backfillCursor = indexState.backfillCursor;
     let backfillComplete = indexState.backfillComplete;
 
-    const baseConvUrl = `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(10){from,message,created_time}&limit=20&access_token=${encodeURIComponent(pageToken)}`;
+    if (pgRecords && Object.keys(pgRecords).length > 0) {
+      records = pgRecords;
+      backfillComplete = true;
+    } else {
+      records = indexState.records;
+      const baseConvUrl = `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(10){from,message,created_time}&limit=20&access_token=${encodeURIComponent(pageToken)}`;
 
-    // Fase A: Escanear conversaciones más recientes hasta alcanzar conversaciones ya sin cambios
-    let nextUrl: string | null = baseConvUrl;
-    let recentPages = 0;
-    let untouchedStreak = 0;
-    const maxRecentPages = Object.keys(records).length > 50 ? 2 : 3;
+      // Fase A: Escanear conversaciones más recientes hasta alcanzar conversaciones ya sin cambios
+      let nextUrl: string | null = baseConvUrl;
+      let recentPages = 0;
+      let untouchedStreak = 0;
+      const maxRecentPages = Object.keys(records).length > 50 ? 2 : 3;
 
-    while (nextUrl && recentPages < maxRecentPages && (recentPages === 0 || Date.now() - startedAt < TIME_BUDGET_MS - 1000)) {
-      try {
-        const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
-        if (!dRes.ok) break;
-        const dJson: any = await dRes.json();
-        const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
-        if (convs.length === 0) {
-          backfillComplete = true;
-          nextUrl = null;
+      while (nextUrl && recentPages < maxRecentPages && (recentPages === 0 || Date.now() - startedAt < TIME_BUDGET_MS - 1000)) {
+        try {
+          const dRes: Response = await fetch(nextUrl, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+          if (!dRes.ok) break;
+          const dJson: any = await dRes.json();
+          const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
+          if (convs.length === 0) {
+            backfillComplete = true;
+            nextUrl = null;
+            break;
+          }
+
+          let pageHadChanges = false;
+          for (const c of convs) {
+            const existing = records[c.id];
+            if (existing && existing.updated === String(c.updated_time || '')) {
+              continue;
+            }
+            const summary = summarizeConversation(c);
+            if (summary) {
+              records[summary.id] = summary;
+              pageHadChanges = true;
+            }
+          }
+
+          recentPages += 1;
+          nextUrl = dJson.paging?.next || null;
+
+          if (!pageHadChanges && Object.keys(records).length > 100) {
+            untouchedStreak += 1;
+            if (untouchedStreak >= 2) break;
+          } else {
+            untouchedStreak = 0;
+          }
+        } catch {
           break;
         }
-
-        let pageHadChanges = false;
-        for (const c of convs) {
-          const existing = records[c.id];
-          if (existing && existing.updated === String(c.updated_time || '')) {
-            continue;
-          }
-          const summary = summarizeConversation(c);
-          if (summary) {
-            records[summary.id] = summary;
-            pageHadChanges = true;
-          }
-        }
-
-        recentPages += 1;
-        nextUrl = dJson.paging?.next || null;
-
-        if (!pageHadChanges && Object.keys(records).length > 100) {
-          untouchedStreak += 1;
-          if (untouchedStreak >= 2) break;
-        } else {
-          untouchedStreak = 0;
-        }
-      } catch {
-        break;
       }
-    }
 
-    // Si aún no teníamos cursor de backfill, usar el nextUrl donde nos detuvimos
-    if (!backfillCursor && nextUrl && !backfillComplete) {
-      backfillCursor = nextUrl;
-    }
+      // Si aún no teníamos cursor de backfill, usar el nextUrl donde nos detuvimos
+      if (!backfillCursor && nextUrl && !backfillComplete) {
+        backfillCursor = nextUrl;
+      }
 
-    // Fase B: Si queda tiempo en el presupuesto, seguir haciendo backfill hacia atrás para completar el histórico
-    let backfillPages = 0;
-    while (!backfillComplete && backfillCursor && backfillPages < 1 && Date.now() - startedAt < TIME_BUDGET_MS) {
-      try {
-        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
-        if (!bRes.ok) break;
-        const bJson: any = await bRes.json();
-        const convs: any[] = Array.isArray(bJson.data) ? bJson.data : [];
-        if (convs.length === 0) {
-          backfillComplete = true;
-          backfillCursor = null;
+      // Fase B: Si queda tiempo en el presupuesto, seguir haciendo backfill hacia atrás para completar el histórico
+      let backfillPages = 0;
+      while (!backfillComplete && backfillCursor && backfillPages < 1 && Date.now() - startedAt < TIME_BUDGET_MS) {
+        try {
+          const bRes: Response = await fetch(backfillCursor, { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+          if (!bRes.ok) break;
+          const bJson: any = await bRes.json();
+          const convs: any[] = Array.isArray(bJson.data) ? bJson.data : [];
+          if (convs.length === 0) {
+            backfillComplete = true;
+            backfillCursor = null;
+            break;
+          }
+
+          for (const c of convs) {
+            if (records[c.id] && records[c.id].updated === String(c.updated_time || '')) continue;
+            const summary = summarizeConversation(c);
+            if (summary) records[summary.id] = summary;
+          }
+
+          backfillPages += 1;
+          backfillCursor = bJson.paging?.next || null;
+          if (!backfillCursor) {
+            backfillComplete = true;
+          }
+        } catch {
           break;
         }
-
-        for (const c of convs) {
-          if (records[c.id] && records[c.id].updated === String(c.updated_time || '')) continue;
-          const summary = summarizeConversation(c);
-          if (summary) records[summary.id] = summary;
-        }
-
-        backfillPages += 1;
-        backfillCursor = bJson.paging?.next || null;
-        if (!backfillCursor) {
-          backfillComplete = true;
-        }
-      } catch {
-        break;
       }
-    }
 
-    await writeDmIndex(records, backfillCursor, backfillComplete);
+      await writeDmIndex(records, backfillCursor, backfillComplete);
+    }
 
     // 4. Agregar todas las métricas desde el índice completo acumulado
     const allConvs = Object.values(records).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
