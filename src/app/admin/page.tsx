@@ -55,6 +55,7 @@ import { BotManagerView } from '@/components/admin/BotManagerView';
 import { PanelVisualBIView } from '@/components/admin/PanelVisualBIView';
 import { SegmentacionLeadsView } from '@/components/admin/SegmentacionLeadsView';
 import { AlertasEnVivoView } from '@/components/admin/AlertasEnVivoView';
+import { PlaybookEstrategiaView } from '@/components/admin/PlaybookEstrategiaView';
 import QuickModelFinancingModal from '@/components/QuickModelFinancingModal';
 
 export default function AdminPage() {
@@ -64,8 +65,8 @@ export default function AdminPage() {
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
   const [loading, setLoading] = useState(false);
   
-  // Tabs: resumen | panel_visual | segmentacion | alertas | prospectos | asesores | metricas | clarity | meta | financiamiento | salud | bot
-  const [activeTab, setActiveTab] = useState<'resumen' | 'panel_visual' | 'segmentacion' | 'alertas' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud' | 'bot'>('resumen');
+  // Tabs: resumen | panel_visual | segmentacion | alertas | playbook | prospectos | asesores | metricas | clarity | meta | financiamiento | salud | bot
+  const [activeTab, setActiveTab] = useState<'resumen' | 'panel_visual' | 'segmentacion' | 'alertas' | 'playbook' | 'prospectos' | 'asesores' | 'metricas' | 'clarity' | 'meta' | 'financiamiento' | 'salud' | 'bot'>('resumen');
   const [financingTargetLead, setFinancingTargetLead] = useState<{
     fullName?: string;
     phone?: string;
@@ -1090,8 +1091,20 @@ _Por favor confirmar recepción._`;
           </div>
         </div>
 
-        {/* Tab Navigation Switcher */}
-        <div className="admin-tabs-nav">
+        {/* Tab Navigation Switcher (2 filas limpias sin scroll horizontal infinito) */}
+        <div
+          className="admin-tabs-nav"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '6px',
+            padding: '10px 12px',
+            background: '#f8fafc',
+            borderRadius: '12px',
+            border: '1px solid #e2e8f0',
+            marginBottom: '20px',
+          }}
+        >
           <button
             type="button"
             onClick={() => setActiveTab('resumen')}
@@ -1552,6 +1565,40 @@ _Por favor confirmar recepción._`;
                 </span>
               );
             })()}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('playbook')}
+            className="admin-tab-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '10px 18px',
+              borderRadius: '8px 8px 0 0',
+              border: 'none',
+              background: activeTab === 'playbook' ? '#0A192F' : 'transparent',
+              color: activeTab === 'playbook' ? '#ffffff' : '#64748b',
+              fontWeight: 700,
+              fontSize: '13.5px',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            📘 Playbook & Estrategia
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                background: activeTab === 'playbook' ? 'rgba(255,255,255,0.2)' : '#e2e8f0',
+                color: activeTab === 'playbook' ? '#ffffff' : '#475569',
+                fontWeight: 800,
+              }}
+            >
+              70/30
+            </span>
           </button>
         </div>
 
@@ -3154,6 +3201,17 @@ _Por favor confirmar recepción._`;
               fetchMetaData(true);
               fetchMetaIntel(true);
             }}
+          />
+        )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 12: PLAYBOOK IG, PITCH GERENCIAL & PRÓXIMOS PASOS      */}
+        {/* ============================================================== */}
+        {activeTab === 'playbook' && (
+          <PlaybookEstrategiaView
+            leads={leads}
+            metaData={metaData}
+            metaIntel={metaIntel}
           />
         )}
 

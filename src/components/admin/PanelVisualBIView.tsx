@@ -169,6 +169,88 @@ export function PanelVisualBIView({
       .slice(0, 8);
   }, [metrics.campaigns]);
 
+  // === 7. Radar de Objeciones & Motivos de Consulta ===
+  const objectionsList = useMemo(() => {
+    const raw: Record<string, number> = metaIntel?.dms?.objections || {};
+    const denom = Math.max(metrics.dmsScanned, 1);
+    return Object.entries(raw)
+      .map(([label, count]) => ({
+        label,
+        count: Number(count || 0),
+        pct: Number(((Number(count || 0) / denom) * 100).toFixed(1)),
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [metaIntel, metrics.dmsScanned]);
+
+  // === 8. Ranking de Bancos / Financieras ===
+  const banksList = useMemo(() => {
+    const raw: Record<string, number> = metaIntel?.dms?.banksMentioned || {};
+    const items = [
+      { label: 'Banesco', count: Number(raw.Banesco || 0), color: '#0284c7', note: 'Hasta 70% · Bs indexado' },
+      { label: 'Provincial', count: Number(raw.Provincial || 0), color: '#4338ca', note: 'Hasta 90% · Ideal inicial < $5k' },
+      { label: 'Financiera USD', count: Number(raw['Financiera USD'] || 0), color: '#059669', note: 'Cuotas en USD · Aprobación ágil' },
+      { label: 'Mercantil', count: Number(raw.Mercantil || 0), color: '#d97706', note: 'Banca nacional · Empresas/Naturales' },
+    ];
+    const total = items.reduce((s, i) => s + i.count, 0) || 1;
+    return items
+      .sort((a, b) => b.count - a.count)
+      .map((i) => ({ ...i, pct: Math.round((i.count / total) * 100) }));
+  }, [metaIntel]);
+
+  // === 9. Matriz Cruzada por Modelo (DMs IG vs Leads Web) ===
+  const crossModelMatrix = useMemo(() => {
+    const dmRaw = metaIntel?.dms?.modelsMentioned || {};
+    const models = ['Soluto', 'Seltos', 'Picanto', 'Sonet', 'Tasman', 'Sportage', 'Carnival'];
+    const webCountByModel = (name: string) =>
+      leads.filter((l) => String(l.model_interest || '').toLowerCase().includes(name.toLowerCase())).length;
+
+    return models
+      .map((m) => {
+        const dmCount = Number(dmRaw[m] || 0);
+        const webCount = webCountByModel(m);
+        const combined = dmCount + webCount;
+        let lectura = 'Equilibrado';
+        if (dmCount >= 20 && webCount <= 5) lectura = 'Alta demanda oculta en DM (potenciar web)';
+        else if (webCount >= 10 && dmCount < webCount * 2) lectura = 'Fuerte conversión web (evaluar pauta DM)';
+        else if (dmCount >= 50) lectura = 'Motor principal de volumen';
+        return { model: m, dmCount, webCount, combined, lectura };
+      })
+      .filter((r) => r.combined > 0)
+      .sort((a, b) => b.combined - a.combined);
+  }, [metaIntel, leads]);
+
+  // === 10. Proyección Automática de Cierre de Mes ===
+  const monthProjection = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const dayOfMonth = now.getDate();
+    const remainingDays = Math.max(0, daysInMonth - dayOfMonth);
+
+    const recent7 = dailySeries.slice(-7);
+    const avgDailyDms =
+      recent7.length > 0 ? recent7.reduce((s, d) => s + d.count, 0) / recent7.length : 0;
+
+    const currentMonthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const dmsThisMonth = Number(metaIntel?.dms?.byMonth?.[currentMonthKey] || 0);
+    const projectedDmsMonth = Math.round(dmsThisMonth + avgDailyDms * remainingDays);
+    const phoneRate = Number(metaIntel?.dms?.phoneCapturePct || 15) / 100;
+    const projectedPhonesMonth = Math.round(projectedDmsMonth * phoneRate);
+
+    const monthName = now.toLocaleDateString('es-VE', { month: 'long' });
+    return {
+      monthName: monthName.charAt(0).toUpperCase() + monthName.slice(1),
+      dayOfMonth,
+      daysInMonth,
+      remainingDays,
+      avgDailyDms: Number(avgDailyDms.toFixed(1)),
+      dmsThisMonth,
+      projectedDmsMonth,
+      projectedPhonesMonth,
+    };
+  }, [dailySeries, metaIntel]);
+
   // Helper SVG Donut
   const donutSegments = useMemo(() => {
     const r = 54;
@@ -711,6 +793,168 @@ export function PanelVisualBIView({
             <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '4px' }}>
               {Number(metaIntel?.dms?.botPausedCount || 0)} en espera de confirmación humana
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* === FILA 6: RADAR DE OBJECIONES + BANCOS PREFERIDOS === */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
+        {/* Radar de Objeciones */}
+        <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #e2e8f0' }}>
+          <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#05141F' }}>
+            🎯 Radar de Objeciones & Motivos de Consulta (DMs)
+          </h3>
+          <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748b' }}>
+            Qué preguntan y qué frena a tus compradores reales en Instagram
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {objectionsList.map((obj) => (
+              <div key={obj.label}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', marginBottom: '4px' }}>
+                  <span style={{ fontWeight: 700, color: '#1e293b' }}>{obj.label}</span>
+                  <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, color: '#05141F' }}>
+                    {fmtNum(obj.count)} <span style={{ color: '#64748b', fontWeight: 600 }}>({obj.pct}%)</span>
+                  </span>
+                </div>
+                <div style={{ height: '7px', background: '#f1f5f9', borderRadius: '999px', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.max(4, obj.pct * 1.4))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #05141F, #2563EB)',
+                      borderRadius: '999px',
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Entidades Bancarias Preferidas */}
+        <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+          <div>
+            <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#05141F' }}>
+              🏦 Entidades Bancarias & Financieras Preferidas
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748b' }}>
+              Menciones reales en conversaciones de financiamiento
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '11px' }}>
+              {banksList.map((b) => (
+                <div key={b.label}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', marginBottom: '4px' }}>
+                    <span>
+                      <strong style={{ color: '#05141F' }}>{b.label}</strong>{' '}
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>· {b.note}</span>
+                    </span>
+                    <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, color: b.color }}>
+                      {b.count} ({b.pct}%)
+                    </span>
+                  </div>
+                  <div style={{ height: '8px', background: '#f1f5f9', borderRadius: '999px', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.max(4, b.pct)}%`, height: '100%', background: b.color, borderRadius: '999px' }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Proyección de Cierre de Mes */}
+          <div style={{ marginTop: '16px', padding: '14px', borderRadius: '10px', background: 'linear-gradient(135deg,#05141F,#0F2940)', color: '#fff' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#93c5fd' }}>
+              Proyección Automática · Cierre de {monthProjection.monthName}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginTop: '8px' }}>
+              <div>
+                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)' }}>Ritmo actual</div>
+                <div style={{ fontSize: '18px', fontWeight: 800 }}>{monthProjection.avgDailyDms}/día</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)' }}>DMs proyectados</div>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#6ee7b7' }}>{fmtNum(monthProjection.projectedDmsMonth)}</div>
+              </div>
+              <div>
+                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)' }}>WhatsApps est.</div>
+                <div style={{ fontSize: '18px', fontWeight: 800, color: '#fde68a' }}>{fmtNum(monthProjection.projectedPhonesMonth)}</div>
+              </div>
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.7)', marginTop: '6px' }}>
+              Día {monthProjection.dayOfMonth} de {monthProjection.daysInMonth} ({monthProjection.remainingDays} días restantes) · Histórico DM: {metaIntel?.dms?.complete ? '100% indexado' : `${fmtNum(metrics.dmsScanned)} chats indexados (acumulando)`}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* === FILA 7: COMPARATIVA DM VS WEB + MATRIZ CRUZADA POR MODELO === */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
+        {/* Comparativa de Canales: IG DM vs Web */}
+        <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #e2e8f0' }}>
+          <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#05141F' }}>
+            ⚖️ Comparativa de Canales: Instagram DM vs Web
+          </h3>
+          <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748b' }}>
+            Rendimiento real lado a lado para asignar presupuesto con precisión
+          </p>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#64748b' }}>
+                <th style={{ padding: '8px 6px' }}>Indicador</th>
+                <th style={{ padding: '8px 6px', textAlign: 'right' }}>Instagram DM</th>
+                <th style={{ padding: '8px 6px', textAlign: 'right' }}>Web CRM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { k: 'Contactos Totales', dm: fmtNum(metrics.dmsScanned), web: fmtNum(metrics.webLeadsCount) },
+                { k: 'Leads con Teléfono (SQL)', dm: fmtNum(metrics.dmWithPhone), web: fmtNum(metrics.webLeadsCount) },
+                { k: 'Tasa Conversión a Tel.', dm: `${metaIntel?.dms?.phoneCapturePct || 0}%`, web: '100% (Quiz)' },
+                { k: 'Chats Multi-turno / Activos', dm: `${metaIntel?.dms?.multiTurnPct || 0}%`, web: 'Formulario completo' },
+                { k: 'Rol Estratégico', dm: 'Volumen masivo + Bot 24/7', web: 'Alta intención + Cierre' },
+              ].map((row) => (
+                <tr key={row.k} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '9px 6px', fontWeight: 700, color: '#334155' }}>{row.k}</td>
+                  <td style={{ padding: '9px 6px', textAlign: 'right', fontWeight: 700, color: '#2563EB' }}>{row.dm}</td>
+                  <td style={{ padding: '9px 6px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>{row.web}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Matriz Cruzada por Modelo */}
+        <div style={{ background: '#fff', borderRadius: '12px', padding: '20px', border: '1px solid #e2e8f0' }}>
+          <h3 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#05141F' }}>
+            🔀 Matriz Cruzada por Modelo (DMs IG vs Leads Web)
+          </h3>
+          <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748b' }}>
+            Cruza demanda conversacional vs cotizaciones formales en kiaelmarques.com
+          </p>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#64748b' }}>
+                  <th style={{ padding: '7px 6px' }}>Modelo</th>
+                  <th style={{ padding: '7px 6px', textAlign: 'right' }}>DMs IG</th>
+                  <th style={{ padding: '7px 6px', textAlign: 'right' }}>Leads Web</th>
+                  <th style={{ padding: '7px 6px' }}>Lectura Comercial</th>
+                </tr>
+              </thead>
+              <tbody>
+                {crossModelMatrix.map((r) => (
+                  <tr key={r.model} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                    <td style={{ padding: '8px 6px', fontWeight: 800, color: '#05141F' }}>{r.model}</td>
+                    <td style={{ padding: '8px 6px', textAlign: 'right', fontFamily: 'ui-monospace, monospace', fontWeight: 700, color: '#2563EB' }}>
+                      {fmtNum(r.dmCount)}
+                    </td>
+                    <td style={{ padding: '8px 6px', textAlign: 'right', fontFamily: 'ui-monospace, monospace', fontWeight: 700, color: '#059669' }}>
+                      {fmtNum(r.webCount)}
+                    </td>
+                    <td style={{ padding: '8px 6px', color: '#475569' }}>{r.lectura}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

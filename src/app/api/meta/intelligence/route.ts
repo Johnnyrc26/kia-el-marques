@@ -7,9 +7,11 @@ const NO_CACHE_HEADERS = {
 };
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutos
-const BLOB_KEY = 'meta_intelligence_v2';
+const BLOB_KEY = 'meta_intelligence_v3';
+const INDEX_BLOB_KEY = 'meta_dm_index_v1';
 
 let memoryCache: { timestamp: number; data: any } | null = null;
+let memoryIndex: Record<string, StoredConvSummary> | null = null;
 
 function getBlobStore() {
   try {
@@ -45,6 +47,48 @@ async function writeCache(data: any) {
   } catch {}
 }
 
+async function readDmIndex(): Promise<{
+  records: Record<string, StoredConvSummary>;
+  backfillCursor: string | null;
+  backfillComplete: boolean;
+}> {
+  if (memoryIndex) {
+    return { records: { ...memoryIndex }, backfillCursor: null, backfillComplete: false };
+  }
+  const store = getBlobStore();
+  if (!store) return { records: {}, backfillCursor: null, backfillComplete: false };
+  try {
+    const raw = await store.get(INDEX_BLOB_KEY, { type: 'json' });
+    if (raw && typeof raw === 'object' && raw.records) {
+      memoryIndex = raw.records;
+      return {
+        records: { ...raw.records },
+        backfillCursor: raw.backfillCursor || null,
+        backfillComplete: !!raw.backfillComplete,
+      };
+    }
+  } catch {}
+  return { records: {}, backfillCursor: null, backfillComplete: false };
+}
+
+async function writeDmIndex(
+  records: Record<string, StoredConvSummary>,
+  backfillCursor: string | null,
+  backfillComplete: boolean
+) {
+  memoryIndex = records;
+  const store = getBlobStore();
+  if (!store) return;
+  try {
+    await store.setJSON(INDEX_BLOB_KEY, {
+      updatedAt: new Date().toISOString(),
+      backfillCursor,
+      backfillComplete,
+      records,
+    });
+  } catch {}
+}
+
 const EXCLUDED_ACCOUNTS = new Set([
   'kiaelmarques',
   'yorchcroquer',
@@ -71,6 +115,29 @@ const MODEL_KEYWORDS: Record<string, string[]> = {
   Sportage: ['sportage'],
   Carnival: ['carnival'],
 };
+
+interface StoredConvSummary {
+  id: string;
+  username: string;
+  name: string;
+  phone: string;
+  amt: number | null;
+  tags: string[];
+  models: string[];
+  banks: string[];
+  objections: string[];
+  updated: string;
+  snippet: string;
+  lastMessage: string;
+  advisorAssigned: string | null;
+  msgCount: number;
+  multiTurn: boolean;
+  lastFrom: 'brand' | 'user';
+  botPaused: boolean;
+  isContado: boolean;
+  mentionsMT: boolean;
+  mentionsAT: boolean;
+}
 
 export interface SegmentedIgLead {
   id: string;
@@ -126,7 +193,6 @@ function extractPhone(userText: string): string {
       if (norm) return norm;
     }
   }
-  // Fallback for US/international phones
   const intl = userText.match(/\+\d{10,14}/);
   if (intl) return intl[0];
   return '';
@@ -134,7 +200,6 @@ function extractPhone(userText: string): string {
 
 function extractBudgetUSD(userMessages: string[]): number | null {
   const joined = userMessages.join(' | ');
-  // Ignore phone numbers and cedulas before parsing amounts
   const cleaned = joined
     .replace(/(?:\+?58[\s.-]?|0)?(?:412|414|416|422|424|426|212)[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}/g, ' ')
     .replace(/\b(?:c\.?i\.?|cedula|cédula|rif|v-?)\s*[:.-]?\s*\d[\d.]{5,9}\b/gi, ' ')
@@ -142,7 +207,6 @@ function extractBudgetUSD(userMessages: string[]): number | null {
 
   const candidates: number[] = [];
 
-  // Pattern 1: "$5,000", "$5.000", "5.000$", "5000 usd", "5000 dolares", "5,000$"
   const p1 = /(?:\$\s*|usd\s*)(\d{1,2}[.,]\d{3}|\d{4,5})\b|\b(\d{1,2}[.,]\d{3}|\d{4,5})\s*(?:\$|usd|d[oó]lares?|dolares?)/gi;
   let m: RegExpExecArray | null;
   while ((m = p1.exec(cleaned)) !== null) {
@@ -151,7 +215,6 @@ function extractBudgetUSD(userMessages: string[]): number | null {
     if (n >= 500 && n <= 80000) candidates.push(n);
   }
 
-  // Pattern 2: "5k", "5.5k", "5 mil", "6 mil dólares"
   const p2 = /\b(\d{1,2}(?:[.,]\d)?)\s*(?:k\b|mil\b)/gi;
   while ((m = p2.exec(cleaned)) !== null) {
     const raw = (m[1] || '').replace(',', '.');
@@ -159,7 +222,6 @@ function extractBudgetUSD(userMessages: string[]): number | null {
     if (n >= 500 && n <= 80000) candidates.push(n);
   }
 
-  // Pattern 3: Standalone 4-5 digit number in a short message like "3000" or "Tengo 6000" or "inicial 7000"
   const p3 = /(?:tengo|inicial|cuento con|disponible|presupuesto|aprox|unos?)\s+(?:de\s+)?(?:\$\s*)?(\d{4,5})\b/gi;
   while ((m = p3.exec(cleaned)) !== null) {
     const n = Number(m[1]);
@@ -175,35 +237,7 @@ function extractBudgetUSD(userMessages: string[]): number | null {
   }
 
   if (candidates.length === 0) return null;
-  // Prefer the most recent / highest realistic down-payment mention
   return candidates[candidates.length - 1];
-}
-
-function extractName(userMessages: string[], fromName?: string): string {
-  // 1. Explicit "Me llamo X", "Mi nombre es X", "Soy X"
-  const nonNameWords = /^(de|en|un|una|el|la|los|las|con|para|por|del|al|que|si|sí|no|hola|buenas|buenos|dias|días|tardes|noches|quiero|busco|tengo|cliente|interesado|interesada|empresa|persona|natural|juridica|jurídica|soluto|seltos|sonet|picanto|tasman|banesco|provincial|mercantil|financiamiento|contado|automatico|automático|sincronico|sincrónico)$/i;
-
-  for (const msg of userMessages) {
-    const explicit = msg.match(/(?:me llamo|mi nombre es|nombre\s*[:\-])\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,2})/i);
-    if (explicit && explicit[1]) {
-      const cand = explicit[1].trim();
-      const firstWord = cand.split(/\s+/)[0];
-      if (!nonNameWords.test(firstWord) && cand.length >= 3) return toTitleCase(cand);
-    }
-    // Name paired directly with a phone number in same message (e.g. "Pedro Suárez 04242260702")
-    const withPhone = msg.match(/([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}){1,2})\s*[,.\-\n]*\s*(?:\+?58|0)?(?:412|414|416|422|424|426)/);
-    if (withPhone && withPhone[1]) {
-      const cand = withPhone[1].trim();
-      const words = cand.split(/\s+/);
-      if (words.every((w) => !nonNameWords.test(w))) return toTitleCase(cand);
-    }
-  }
-
-  // 2. Fallback to Instagram Graph API profile name if available
-  if (fromName && fromName.trim().length >= 2 && fromName.trim().toLowerCase() !== 'instagram user') {
-    return fromName.trim();
-  }
-  return '';
 }
 
 function toTitleCase(str: string): string {
@@ -213,11 +247,34 @@ function toTitleCase(str: string): string {
     .join(' ');
 }
 
+function extractName(userMessages: string[], fromName?: string): string {
+  const nonNameWords = /^(de|en|un|una|el|la|los|las|con|para|por|del|al|que|si|sí|no|hola|buenas|buenos|dias|días|tardes|noches|quiero|busco|tengo|cliente|interesado|interesada|empresa|persona|natural|juridica|jurídica|soluto|seltos|sonet|picanto|tasman|banesco|provincial|mercantil|financiamiento|contado|automatico|automático|sincronico|sincrónico)$/i;
+
+  for (const msg of userMessages) {
+    const explicit = msg.match(/(?:me llamo|mi nombre es|nombre\s*[:\-])\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,2})/i);
+    if (explicit && explicit[1]) {
+      const cand = explicit[1].trim();
+      const firstWord = cand.split(/\s+/)[0];
+      if (!nonNameWords.test(firstWord) && cand.length >= 3) return toTitleCase(cand);
+    }
+    const withPhone = msg.match(/([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}){1,2})\s*[,.\-\n]*\s*(?:\+?58|0)?(?:412|414|416|422|424|426)/);
+    if (withPhone && withPhone[1]) {
+      const cand = withPhone[1].trim();
+      const words = cand.split(/\s+/);
+      if (words.every((w) => !nonNameWords.test(w))) return toTitleCase(cand);
+    }
+  }
+
+  if (fromName && fromName.trim().length >= 2 && fromName.trim().toLowerCase() !== 'instagram user') {
+    return fromName.trim();
+  }
+  return '';
+}
+
 function getCaracasDateParts(iso: string): { dayKey: string; hour: number; dow: number } | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  // Caracas is UTC-4 (no DST)
   const vetMs = d.getTime() - 4 * 3600 * 1000;
   const vet = new Date(vetMs);
   const yyyy = vet.getUTCFullYear();
@@ -226,7 +283,148 @@ function getCaracasDateParts(iso: string): { dayKey: string; hour: number; dow: 
   return {
     dayKey: `${yyyy}-${mm}-${dd}`,
     hour: vet.getUTCHours(),
-    dow: vet.getUTCDay(), // 0=Dom .. 6=Sab
+    dow: vet.getUTCDay(),
+  };
+}
+
+function summarizeConversation(c: any): StoredConvSummary | null {
+  const participants: any[] = Array.isArray(c.participants?.data) ? c.participants.data : [];
+  const otherParticipant = participants.find(
+    (p) => String(p.username || '').toLowerCase() !== 'kiaelmarques'
+  );
+  const msgs: any[] = Array.isArray(c.messages?.data) ? c.messages.data : [];
+  const userMsgsObj = msgs.filter(
+    (m) => String(m.from?.username || '').toLowerCase() !== 'kiaelmarques'
+  );
+  const brandMsgsObj = msgs.filter(
+    (m) => String(m.from?.username || '').toLowerCase() === 'kiaelmarques'
+  );
+
+  const username = String(
+    otherParticipant?.username || userMsgsObj[0]?.from?.username || ''
+  ).trim();
+  const unameLower = username.toLowerCase();
+
+  if (!username || EXCLUDED_ACCOUNTS.has(unameLower)) {
+    return null;
+  }
+
+  let lastFrom: 'brand' | 'user' = 'brand';
+  if (msgs.length > 0) {
+    const lastSender = String(msgs[0]?.from?.username || '').toLowerCase();
+    lastFrom = lastSender === 'kiaelmarques' ? 'brand' : 'user';
+  }
+
+  const userTextsChrono = [...userMsgsObj]
+    .reverse()
+    .map((m) => String(m.message || '').trim())
+    .filter(Boolean);
+  const allText = msgs.map((m) => String(m.message || '')).join(' ').toLowerCase();
+  const userTextLower = userTextsChrono.join(' ').toLowerCase();
+  const brandText = brandMsgsObj
+    .map((m) => String(m.message || ''))
+    .join(' ')
+    .toLowerCase();
+  const lastBrandMsg = String(brandMsgsObj[0]?.message || '').toLowerCase();
+  const lastMessage = String(msgs[0]?.message || '').trim().slice(0, 150);
+
+  let advisorAssigned: string | null = null;
+  for (const [advName, kws] of Object.entries(ADVISOR_KEYWORDS)) {
+    if (kws.some((k) => brandText.includes(k))) {
+      advisorAssigned = advName;
+      break;
+    }
+  }
+
+  const models: string[] = [];
+  for (const [modelName, kws] of Object.entries(MODEL_KEYWORDS)) {
+    if (kws.some((k) => allText.includes(k))) {
+      models.push(modelName);
+    }
+  }
+
+  const banks: string[] = [];
+  if (/banesco|credicarro/.test(allText)) banks.push('Banesco');
+  if (/provincial|bbva/.test(allText)) banks.push('Provincial');
+  if (/mercantil/.test(allText)) banks.push('Mercantil');
+  if (/financiera|aliad[ao]|d[oó]lares|usd|privada/.test(userTextLower)) banks.push('Financiera USD');
+
+  // Radar de objeciones y motivos de consulta reales
+  const objections: string[] = [];
+  if (/inicial|cuota|mensual|financ|cr[eé]dito|plazo|porcentaje/.test(userTextLower)) {
+    objections.push('Inicial y cuotas');
+  }
+  if (/banesco|provincial|mercantil|banco|bol[ií]vares|bcv|financiera/.test(userTextLower)) {
+    objections.push('Banco / Moneda (Bs vs USD)');
+  }
+  if (/disponib|entrega|inmediata|colores|cuando llega|cu[aá]ndo llega|showroom|verlo|visita/.test(userTextLower)) {
+    objections.push('Disponibilidad y entrega');
+  }
+  if (/requisito|rif|c[eé]dula|planilla|ingreso|constancia|recibo|jur[ií]dic|natural|cuenta/.test(userTextLower)) {
+    objections.push('Requisitos y recaudos');
+  }
+  if (/precio|cu[aá]nto|cuesta|valor|cotiz|proforma/.test(userTextLower)) {
+    objections.push('Precio / Cotización');
+  }
+  if (/autom[aá]tic|sincr[oó]nic|manual|caja|at\b|mt\b/.test(userTextLower)) {
+    objections.push('Transmisión (AT vs MT)');
+  }
+  if (/usado|parte de pago|reciben|cambio|vender mi|entregar mi/.test(userTextLower)) {
+    objections.push('Carro usado / Parte de pago');
+  }
+
+  const mentionsAT = /\b(autom[aá]tic[oa]|at|caja autom[aá]tica)\b/i.test(userTextLower);
+  const mentionsMT = /\b(sincr[oó]nic[oa]|mt|manual|est[aá]ndar)\b/i.test(userTextLower);
+
+  const phone = extractPhone(userTextsChrono.join(' '));
+  const amt = extractBudgetUSD(userTextsChrono);
+  const name = extractName(userTextsChrono, otherParticipant?.name || userMsgsObj[0]?.from?.name);
+  const isContado = /\b(de contado|al contado|en efectivo|pago total|pago completo|sin financiamiento|sin cr[eé]dito)\b/i.test(userTextLower);
+
+  const botPaused =
+    lastFrom === 'brand' &&
+    /sigo pendiente de confirmarte|d[eé]jame confirmarlo|dame un momento para confirmar|confirmar el precio con el equipo|pendiente de confirmarte/i.test(
+      lastBrandMsg
+    );
+
+  const tags: string[] = [];
+  if (amt !== null) {
+    if (amt < 5000) tags.push('lt5k');
+    else if (amt <= 8000) tags.push('b5_8');
+    else tags.push('gt8k');
+  }
+  if (isContado) tags.push('contado');
+  if (banks.includes('Banesco')) tags.push('banesco');
+  if (banks.includes('Provincial')) tags.push('provincial');
+  if (banks.includes('Mercantil')) tags.push('mercantil');
+  if (banks.includes('Financiera USD')) tags.push('usd');
+  if (/soluto/.test(allText)) tags.push('soluto');
+  if (/seltos|selto/.test(allText)) tags.push('seltos');
+  if (/picanto|sonet/.test(allText)) tags.push('picanto_sonet');
+  if (/tasman|pickup|4x4/.test(allText)) tags.push('tasman');
+  if (mentionsAT) tags.push('at');
+
+  return {
+    id: String(c.id),
+    username,
+    name,
+    phone,
+    amt,
+    tags,
+    models,
+    banks,
+    objections,
+    updated: String(c.updated_time || ''),
+    snippet: userTextsChrono.join(' · ').slice(0, 180),
+    lastMessage,
+    advisorAssigned,
+    msgCount: msgs.length,
+    multiTurn: msgs.length >= 2 && userMsgsObj.length >= 2,
+    lastFrom,
+    botPaused,
+    isContado,
+    mentionsMT,
+    mentionsAT,
   };
 }
 
@@ -260,7 +458,7 @@ export async function GET(request: Request) {
   }
 
   const startedAt = Date.now();
-  const TIME_BUDGET_MS = 19000; // Margen seguro para funciones serverless Netlify
+  const TIME_BUDGET_MS = 18500;
 
   try {
     // 1. Obtener Page Access Token para leer DMs de Instagram
@@ -276,7 +474,7 @@ export async function GET(request: Request) {
       }
     } catch {}
 
-    // 2. Comentarios de las publicaciones (en paralelo por lotes)
+    // 2. Comentarios de publicaciones
     const commentIntents: Record<string, number> = {
       Precio: 0,
       Información: 0,
@@ -364,8 +562,99 @@ export async function GET(request: Request) {
       );
     }
 
-    // 3. Escanear DMs de Instagram (conteo, modelos, asesores, CRM por tópicos, poder adquisitivo, alertas en vivo, mapa horario)
-    let dmTotalScanned = 0;
+    // 3. Cargar índice acumulativo de DMs desde Netlify Blobs y escanear novedades + backfill progresivo
+    const indexState = await readDmIndex();
+    const records = indexState.records;
+    let backfillCursor = indexState.backfillCursor;
+    let backfillComplete = indexState.backfillComplete;
+
+    const baseConvUrl = `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(12){from,message,created_time}&limit=25&access_token=${encodeURIComponent(pageToken)}`;
+
+    // Fase A: Escanear conversaciones más recientes hasta alcanzar conversaciones ya sin cambios
+    let nextUrl: string | null = baseConvUrl;
+    let recentPages = 0;
+    let untouchedStreak = 0;
+    const maxRecentPages = Object.keys(records).length > 200 ? 8 : 14;
+
+    while (nextUrl && recentPages < maxRecentPages && Date.now() - startedAt < TIME_BUDGET_MS - 4000) {
+      try {
+        const dRes: Response = await fetch(nextUrl, { cache: 'no-store' });
+        if (!dRes.ok) break;
+        const dJson: any = await dRes.json();
+        const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
+        if (convs.length === 0) {
+          backfillComplete = true;
+          nextUrl = null;
+          break;
+        }
+
+        let pageHadChanges = false;
+        for (const c of convs) {
+          const existing = records[c.id];
+          if (existing && existing.updated === String(c.updated_time || '')) {
+            continue;
+          }
+          const summary = summarizeConversation(c);
+          if (summary) {
+            records[summary.id] = summary;
+            pageHadChanges = true;
+          }
+        }
+
+        recentPages += 1;
+        nextUrl = dJson.paging?.next || null;
+
+        if (!pageHadChanges && Object.keys(records).length > 100) {
+          untouchedStreak += 1;
+          if (untouchedStreak >= 2) break;
+        } else {
+          untouchedStreak = 0;
+        }
+      } catch {
+        break;
+      }
+    }
+
+    // Si aún no teníamos cursor de backfill, usar el nextUrl donde nos detuvimos
+    if (!backfillCursor && nextUrl && !backfillComplete) {
+      backfillCursor = nextUrl;
+    }
+
+    // Fase B: Si queda tiempo en el presupuesto, seguir haciendo backfill hacia atrás para completar el histórico
+    let backfillPages = 0;
+    while (!backfillComplete && backfillCursor && backfillPages < 10 && Date.now() - startedAt < TIME_BUDGET_MS) {
+      try {
+        const bRes: Response = await fetch(backfillCursor, { cache: 'no-store' });
+        if (!bRes.ok) break;
+        const bJson: any = await bRes.json();
+        const convs: any[] = Array.isArray(bJson.data) ? bJson.data : [];
+        if (convs.length === 0) {
+          backfillComplete = true;
+          backfillCursor = null;
+          break;
+        }
+
+        for (const c of convs) {
+          if (records[c.id] && records[c.id].updated === String(c.updated_time || '')) continue;
+          const summary = summarizeConversation(c);
+          if (summary) records[summary.id] = summary;
+        }
+
+        backfillPages += 1;
+        backfillCursor = bJson.paging?.next || null;
+        if (!backfillCursor) {
+          backfillComplete = true;
+        }
+      } catch {
+        break;
+      }
+    }
+
+    await writeDmIndex(records, backfillCursor, backfillComplete);
+
+    // 4. Agregar todas las métricas desde el índice completo acumulado
+    const allConvs = Object.values(records).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+
     let dmBrandLast = 0;
     let dmClientLast = 0;
     let dmMultiTurn = 0;
@@ -378,7 +667,7 @@ export async function GET(request: Request) {
     const dmByMonth: Record<string, number> = {};
     const dmByDay: Record<string, number> = {};
     const dmByHourVET: number[] = Array(24).fill(0);
-    const dmByDowVET: number[] = Array(7).fill(0); // 0=Dom .. 6=Sab
+    const dmByDowVET: number[] = Array(7).fill(0);
 
     const dmByAdvisor: Record<string, number> = {
       'Carlos Arias': 0,
@@ -398,252 +687,152 @@ export async function GET(request: Request) {
       Sportage: 0,
       Carnival: 0,
     };
+    const bankCounts: Record<string, number> = {
+      Banesco: 0,
+      Provincial: 0,
+      'Financiera USD': 0,
+      Mercantil: 0,
+    };
+    const objectionCounts: Record<string, number> = {
+      'Inicial y cuotas': 0,
+      'Precio / Cotización': 0,
+      'Banco / Moneda (Bs vs USD)': 0,
+      'Disponibilidad y entrega': 0,
+      'Requisitos y recaudos': 0,
+      'Transmisión (AT vs MT)': 0,
+      'Carro usado / Parte de pago': 0,
+    };
 
     const segLeads: SegmentedIgLead[] = [];
     const botAlerts: BotAlertItem[] = [];
     const declaredBudgets: number[] = [];
-    const ppBuckets = {
-      lt5k: 0,
-      b5_8: 0,
-      b8_12: 0,
-      gt12: 0,
-    };
+    const ppBuckets = { lt5k: 0, b5_8: 0, b8_12: 0, gt12: 0 };
 
-    let nextUrl: string | null =
-      `https://graph.facebook.com/v21.0/${pageId}/conversations?platform=instagram&fields=id,updated_time,participants{username,name},messages.limit(12){from,message,created_time}&limit=25&access_token=${encodeURIComponent(pageToken)}`;
-
-    let pageCount = 0;
     const nowMs = Date.now();
     const recent48hMs = 48 * 3600 * 1000;
     const recent7dMs = 7 * 24 * 3600 * 1000;
 
-    while (nextUrl && pageCount < 16 && Date.now() - startedAt < TIME_BUDGET_MS) {
-      try {
-        const dRes: Response = await fetch(nextUrl, { cache: 'no-store' });
-        if (!dRes.ok) break;
-        const dJson: any = await dRes.json();
-        const convs: any[] = Array.isArray(dJson.data) ? dJson.data : [];
-        if (convs.length === 0) break;
+    for (const c of allConvs) {
+      const utMs = c.updated ? new Date(c.updated).getTime() : 0;
+      const monthKey = c.updated.slice(0, 7);
+      if (monthKey) dmByMonth[monthKey] = (dmByMonth[monthKey] || 0) + 1;
 
-        for (const c of convs) {
-          const participants: any[] = Array.isArray(c.participants?.data) ? c.participants.data : [];
-          const otherParticipant = participants.find(
-            (p) => String(p.username || '').toLowerCase() !== 'kiaelmarques'
-          );
+      const vetParts = getCaracasDateParts(c.updated);
+      if (vetParts) {
+        dmByDay[vetParts.dayKey] = (dmByDay[vetParts.dayKey] || 0) + 1;
+        dmByHourVET[vetParts.hour] += 1;
+        dmByDowVET[vetParts.dow] += 1;
+      }
 
-          const msgs: any[] = Array.isArray(c.messages?.data) ? c.messages.data : [];
-          const userMsgsObj = msgs.filter(
-            (m) => String(m.from?.username || '').toLowerCase() !== 'kiaelmarques'
-          );
-          const brandMsgsObj = msgs.filter(
-            (m) => String(m.from?.username || '').toLowerCase() === 'kiaelmarques'
-          );
+      if (c.multiTurn) dmMultiTurn += 1;
+      if (c.lastFrom === 'brand') dmBrandLast += 1;
+      else dmClientLast += 1;
+      if (c.botPaused) dmBotPausedCount += 1;
+      if (c.phone) dmWithPhone += 1;
+      if (c.isContado) dmContadoCount += 1;
+      if (c.mentionsAT) dmTransmissionAT += 1;
+      if (c.mentionsMT) dmTransmissionMT += 1;
 
-          const username = String(
-            otherParticipant?.username || userMsgsObj[0]?.from?.username || ''
-          ).trim();
-          const unameLower = username.toLowerCase();
+      if (c.advisorAssigned && dmByAdvisor[c.advisorAssigned] !== undefined) {
+        dmByAdvisor[c.advisorAssigned] += 1;
+      }
+      for (const m of c.models || []) {
+        if (dmModels[m] !== undefined) dmModels[m] += 1;
+      }
+      for (const b of c.banks || []) {
+        if (bankCounts[b] !== undefined) bankCounts[b] += 1;
+      }
+      for (const o of c.objections || []) {
+        if (objectionCounts[o] !== undefined) objectionCounts[o] += 1;
+      }
 
-          // Excluir cuentas de prueba y propia cuenta
-          if (!username || EXCLUDED_ACCOUNTS.has(unameLower)) {
-            continue;
-          }
+      if (c.amt !== null) {
+        declaredBudgets.push(c.amt);
+        if (c.amt < 5000) ppBuckets.lt5k += 1;
+        else if (c.amt <= 8000) ppBuckets.b5_8 += 1;
+        else if (c.amt <= 12000) ppBuckets.b8_12 += 1;
+        else ppBuckets.gt12 += 1;
+      }
 
-          dmTotalScanned += 1;
-          const ut = String(c.updated_time || '');
-          const utMs = ut ? new Date(ut).getTime() : 0;
-          const monthKey = ut.slice(0, 7);
-          if (monthKey) dmByMonth[monthKey] = (dmByMonth[monthKey] || 0) + 1;
+      if (c.phone || c.amt !== null || c.isContado) {
+        segLeads.push({
+          id: c.id,
+          username: c.username,
+          name: c.name,
+          phone: c.phone,
+          amt: c.amt,
+          tags: c.tags,
+          updated: c.updated,
+          snippet: c.snippet,
+          advisorAssigned: c.advisorAssigned,
+          msgCount: c.msgCount,
+          lastFrom: c.lastFrom,
+          botPaused: c.botPaused,
+        });
+      }
 
-          const vetParts = getCaracasDateParts(ut);
-          if (vetParts) {
-            dmByDay[vetParts.dayKey] = (dmByDay[vetParts.dayKey] || 0) + 1;
-            dmByHourVET[vetParts.hour] += 1;
-            dmByDowVET[vetParts.dow] += 1;
-          }
+      const isRecent48h = utMs > 0 && nowMs - utMs <= recent48hMs;
+      const isRecent7d = utMs > 0 && nowMs - utMs <= recent7dMs;
 
-          if (msgs.length >= 2 && userMsgsObj.length >= 2) {
-            dmMultiTurn += 1;
-          }
-
-          let lastFrom: 'brand' | 'user' = 'brand';
-          if (msgs.length > 0) {
-            const lastSender = String(msgs[0]?.from?.username || '').toLowerCase();
-            if (lastSender === 'kiaelmarques') {
-              dmBrandLast += 1;
-              lastFrom = 'brand';
-            } else {
-              dmClientLast += 1;
-              lastFrom = 'user';
-            }
-          }
-
-          const userTextsChrono = [...userMsgsObj]
-            .reverse()
-            .map((m) => String(m.message || '').trim())
-            .filter(Boolean);
-          const allText = msgs.map((m) => String(m.message || '')).join(' ').toLowerCase();
-          const userTextLower = userTextsChrono.join(' ').toLowerCase();
-          const brandText = brandMsgsObj
-            .map((m) => String(m.message || ''))
-            .join(' ')
-            .toLowerCase();
-          const lastBrandMsg = String(brandMsgsObj[0]?.message || '').toLowerCase();
-          const lastMsgText = String(msgs[0]?.message || '').trim();
-
-          // Detectar asesor derivado
-          let advisorAssigned: string | null = null;
-          for (const [advName, kws] of Object.entries(ADVISOR_KEYWORDS)) {
-            if (kws.some((k) => brandText.includes(k))) {
-              dmByAdvisor[advName] = (dmByAdvisor[advName] || 0) + 1;
-              advisorAssigned = advName;
-            }
-          }
-
-          // Detectar modelos
-          for (const [modelName, kws] of Object.entries(MODEL_KEYWORDS)) {
-            if (kws.some((k) => allText.includes(k))) {
-              dmModels[modelName] = (dmModels[modelName] || 0) + 1;
-            }
-          }
-
-          // Mix MT vs AT
-          const mentionsAT = /\b(autom[aá]tic[oa]|at|caja autom[aá]tica)\b/i.test(userTextLower);
-          const mentionsMT = /\b(sincr[oó]nic[oa]|mt|manual|est[aá]ndar)\b/i.test(userTextLower);
-          if (mentionsAT) dmTransmissionAT += 1;
-          if (mentionsMT) dmTransmissionMT += 1;
-
-          // Teléfono, presupuesto, nombre y contado
-          const phone = extractPhone(userTextsChrono.join(' '));
-          const amt = extractBudgetUSD(userTextsChrono);
-          const name = extractName(userTextsChrono, otherParticipant?.name || userMsgsObj[0]?.from?.name);
-          const isContado = /\b(de contado|al contado|en efectivo|pago total|pago completo|sin financiamiento|sin cr[eé]dito)\b/i.test(userTextLower);
-
-          if (phone) dmWithPhone += 1;
-          if (isContado) dmContadoCount += 1;
-          if (amt !== null) {
-            declaredBudgets.push(amt);
-            if (amt < 5000) ppBuckets.lt5k += 1;
-            else if (amt <= 8000) ppBuckets.b5_8 += 1;
-            else if (amt <= 12000) ppBuckets.b8_12 += 1;
-            else ppBuckets.gt12 += 1;
-          }
-
-          // Detectar si el bot quedó pausado / esperando confirmación
-          const isBotPaused =
-            lastFrom === 'brand' &&
-            /sigo pendiente de confirmarte|d[eé]jame confirmarlo|dame un momento para confirmar|confirmar el precio con el equipo|pendiente de confirmarte/i.test(
-              lastBrandMsg
-            );
-          if (isBotPaused) dmBotPausedCount += 1;
-
-          // Construir tags de tópico para el CRM IG
-          const tags: string[] = [];
-          if (amt !== null) {
-            if (amt < 5000) tags.push('lt5k');
-            else if (amt <= 8000) tags.push('b5_8');
-            else tags.push('gt8k');
-          }
-          if (isContado) tags.push('contado');
-          if (/banesco|credicarro/.test(allText)) tags.push('banesco');
-          if (/provincial|bbva/.test(allText)) tags.push('provincial');
-          if (/mercantil/.test(allText)) tags.push('mercantil');
-          if (/financiera|aliad[ao]|d[oó]lares|usd|privada/.test(userTextLower)) tags.push('usd');
-          if (/soluto/.test(allText)) tags.push('soluto');
-          if (/seltos|selto/.test(allText)) tags.push('seltos');
-          if (/picanto|sonet/.test(allText)) tags.push('picanto_sonet');
-          if (/tasman|pickup|4x4/.test(allText)) tags.push('tasman');
-          if (mentionsAT) tags.push('at');
-
-          const snippet = userTextsChrono.join(' · ').slice(0, 180);
-
-          // Incluir en segLeads si dejó teléfono, monto, contado, o nombre+interés claro
-          if (phone || amt !== null || isContado) {
-            segLeads.push({
-              id: c.id,
-              username,
-              name,
-              phone,
-              amt,
-              tags,
-              updated: ut,
-              snippet,
-              advisorAssigned,
-              msgCount: msgs.length,
-              lastFrom,
-              botPaused: isBotPaused,
-            });
-          }
-
-          // Generar alertas operativas en vivo (solo conversaciones recientes)
-          const isRecent48h = utMs > 0 && nowMs - utMs <= recent48hMs;
-          const isRecent7d = utMs > 0 && nowMs - utMs <= recent7dMs;
-
-          if (isRecent48h && lastFrom === 'user' && lastMsgText.length >= 2) {
-            botAlerts.push({
-              id: `unans_${c.id}`,
-              username,
-              name,
-              phone,
-              amt,
-              updated: ut,
-              type: 'unanswered',
-              reason: 'Cliente escribió de último sin respuesta aún',
-              lastMessage: lastMsgText.slice(0, 140),
-              tags,
-            });
-          } else if (isRecent7d && isBotPaused) {
-            botAlerts.push({
-              id: `paused_${c.id}`,
-              username,
-              name,
-              phone,
-              amt,
-              updated: ut,
-              type: 'bot_paused',
-              reason: 'Bot dejó consulta en espera de confirmación humana',
-              lastMessage: lastMsgText.slice(0, 140),
-              tags,
-            });
-          } else if (isRecent7d && ((amt !== null && amt >= 8000) || isContado)) {
-            botAlerts.push({
-              id: `vip_${c.id}`,
-              username,
-              name,
-              phone,
-              amt,
-              updated: ut,
-              type: 'vip_ready',
-              reason: isContado
-                ? 'Interés De Contado (cierre rápido)'
-                : `Presupuesto VIP declarado ($${amt?.toLocaleString('en-US')})`,
-              lastMessage: snippet.slice(0, 140),
-              tags,
-            });
-          } else if (isRecent7d && phone) {
-            botAlerts.push({
-              id: `phone_${c.id}`,
-              username,
-              name,
-              phone,
-              amt,
-              updated: ut,
-              type: 'hot_phone',
-              reason: 'Lead reciente con WhatsApp capturado listo para asesor',
-              lastMessage: snippet.slice(0, 140),
-              tags,
-            });
-          }
-        }
-
-        pageCount += 1;
-        nextUrl = dJson.paging?.next || null;
-      } catch {
-        break;
+      if (isRecent48h && c.lastFrom === 'user' && (c.lastMessage || '').length >= 2) {
+        botAlerts.push({
+          id: `unans_${c.id}`,
+          username: c.username,
+          name: c.name,
+          phone: c.phone,
+          amt: c.amt,
+          updated: c.updated,
+          type: 'unanswered',
+          reason: 'Cliente escribió de último sin respuesta aún',
+          lastMessage: c.lastMessage,
+          tags: c.tags,
+        });
+      } else if (isRecent7d && c.botPaused) {
+        botAlerts.push({
+          id: `paused_${c.id}`,
+          username: c.username,
+          name: c.name,
+          phone: c.phone,
+          amt: c.amt,
+          updated: c.updated,
+          type: 'bot_paused',
+          reason: 'Bot dejó consulta en espera de confirmación humana',
+          lastMessage: c.lastMessage,
+          tags: c.tags,
+        });
+      } else if (isRecent7d && ((c.amt !== null && c.amt >= 8000) || c.isContado)) {
+        botAlerts.push({
+          id: `vip_${c.id}`,
+          username: c.username,
+          name: c.name,
+          phone: c.phone,
+          amt: c.amt,
+          updated: c.updated,
+          type: 'vip_ready',
+          reason: c.isContado
+            ? 'Interés De Contado (cierre rápido)'
+            : `Presupuesto VIP declarado ($${c.amt?.toLocaleString('en-US')})`,
+          lastMessage: c.snippet.slice(0, 140),
+          tags: c.tags,
+        });
+      } else if (isRecent7d && c.phone) {
+        botAlerts.push({
+          id: `phone_${c.id}`,
+          username: c.username,
+          name: c.name,
+          phone: c.phone,
+          amt: c.amt,
+          updated: c.updated,
+          type: 'hot_phone',
+          reason: 'Lead reciente con WhatsApp capturado listo para asesor',
+          lastMessage: c.snippet.slice(0, 140),
+          tags: c.tags,
+        });
       }
     }
 
-    // Calcular mediana y promedio de poder adquisitivo
+    const dmTotalScanned = allConvs.length;
+
     const sortedBudgets = [...declaredBudgets].sort((a, b) => a - b);
     const budgetMedian =
       sortedBudgets.length > 0
@@ -658,13 +847,11 @@ export async function GET(request: Request) {
         ? Math.round(sortedBudgets.reduce((a, b) => a + b, 0) / sortedBudgets.length)
         : 0;
 
-    // Serie diaria ordenada (últimos 14 días escaneados)
     const dailySeries = Object.entries(dmByDay)
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-14)
       .map(([date, count]) => ({ date, count }));
 
-    // Ordenar alertas: primero unanswered, luego bot_paused, luego vip_ready, luego hot_phone
     const alertPriority: Record<BotAlertItem['type'], number> = {
       unanswered: 0,
       bot_paused: 1,
@@ -709,7 +896,7 @@ export async function GET(request: Request) {
       },
       dms: {
         totalScanned: dmTotalScanned,
-        complete: !nextUrl,
+        complete: backfillComplete,
         byMonth: dmByMonth,
         dailySeries,
         byHourVET: dmByHourVET,
@@ -732,6 +919,8 @@ export async function GET(request: Request) {
         totalAdvisorDerivations,
         byAdvisor: dmByAdvisor,
         modelsMentioned: dmModels,
+        banksMentioned: bankCounts,
+        objections: objectionCounts,
       },
       purchasingPower: {
         declaredCount: sortedBudgets.length,
