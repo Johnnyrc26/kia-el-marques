@@ -1385,13 +1385,26 @@ export default function OficinaVirtualPage() {
                               <span className="of-pill of-pill-dark">Web</span>
                               {lead.whatsapp && (
                                 <a
-                                  href={`https://wa.me/${lead.whatsapp.replace(/\D/g, '')}`}
+                                  href={`https://wa.me/?text=${encodeURIComponent(
+                                    [
+                                      `*LEAD WEB · KIA EL MARQUÉS*`,
+                                      `• Nombre: ${lead.name || 'No indicado'}`,
+                                      `• WhatsApp: ${lead.whatsapp}`,
+                                      lead.model ? `• Modelo de interés: ${lead.model}` : null,
+                                      lead.initialUsd ? `• Inicial estimada: USD ${lead.initialUsd.toLocaleString()}` : null,
+                                      lead.lender ? `• Banco / Financiamiento: ${lead.lender}` : null,
+                                      lead.snippet ? `• Contexto: ${lead.snippet}` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join('\n')
+                                  )}`}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="of-btn-green"
-                                  style={{ padding: '4px 8px', fontSize: 11 }}
+                                  style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                                  title="Compartir ficha del cliente por WhatsApp con un asesor"
                                 >
-                                  WA ↗
+                                  Pasar WA ↗
                                 </a>
                               )}
                             </div>
