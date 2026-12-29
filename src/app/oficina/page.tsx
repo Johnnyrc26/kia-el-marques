@@ -215,7 +215,9 @@ export default function OficinaVirtualPage() {
   const [posting, setPosting] = useState(false);
 
   const [topic, setTopic] = useState('all');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'instagram' | 'pendiente'>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'instagram'>('all');
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+  const [onlyPending, setOnlyPending] = useState(false);
   const [search, setSearch] = useState('');
 
   const [openLead, setOpenLead] = useState<LeadItem | null>(null);
@@ -515,12 +517,13 @@ export default function OficinaVirtualPage() {
     return list.filter((l) => {
       if (sourceFilter === 'web' && l.source !== 'web') return false;
       if (sourceFilter === 'instagram' && l.source !== 'instagram') return false;
-      if (sourceFilter === 'pendiente' && l.status !== 'pendiente') return false;
+      if (onlyUnassigned && l.advisorSlug) return false;
+      if (onlyPending && l.status !== 'pendiente') return false;
       if (topic !== 'all' && !l.tags.includes(topic)) return false;
       if (!q) return true;
       return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
     });
-  }, [data?.allLeads, sourceFilter, topic, search]);
+  }, [data?.allLeads, sourceFilter, onlyUnassigned, onlyPending, topic, search]);
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1310,8 +1313,11 @@ export default function OficinaVirtualPage() {
                 <button onClick={() => setSourceFilter('instagram')} className={`of-topic-btn ${sourceFilter === 'instagram' ? 'of-topic-btn-active' : ''}`}>
                   📸 Instagram DM ({(data.allLeads || []).filter((l) => l.source === 'instagram').length})
                 </button>
-                <button onClick={() => setSourceFilter('pendiente')} className={`of-topic-btn ${sourceFilter === 'pendiente' ? 'of-topic-btn-active' : ''}`}>
-                  ⏳ Solo Pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente').length})
+                <button onClick={() => setOnlyUnassigned((v) => !v)} className={`of-topic-btn ${onlyUnassigned ? 'of-topic-btn-active' : ''}`}>
+                  👤 Sin asesor ({(data.allLeads || []).filter((l) => !l.advisorSlug && (sourceFilter === 'all' || l.source === sourceFilter)).length})
+                </button>
+                <button onClick={() => setOnlyPending((v) => !v)} className={`of-topic-btn ${onlyPending ? 'of-topic-btn-active' : ''}`}>
+                  ⏳ Solo pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
               </div>
 
