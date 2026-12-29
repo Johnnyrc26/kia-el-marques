@@ -215,6 +215,7 @@ export default function OficinaVirtualPage() {
   const [posting, setPosting] = useState(false);
 
   const [topic, setTopic] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'instagram' | 'pendiente'>('all');
   const [search, setSearch] = useState('');
 
   const [openLead, setOpenLead] = useState<LeadItem | null>(null);
@@ -512,11 +513,14 @@ export default function OficinaVirtualPage() {
     const list = data?.allLeads || [];
     const q = search.trim().toLowerCase();
     return list.filter((l) => {
+      if (sourceFilter === 'web' && l.source !== 'web') return false;
+      if (sourceFilter === 'instagram' && l.source !== 'instagram') return false;
+      if (sourceFilter === 'pendiente' && l.status !== 'pendiente') return false;
       if (topic !== 'all' && !l.tags.includes(topic)) return false;
       if (!q) return true;
       return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
     });
-  }, [data?.allLeads, topic, search]);
+  }, [data?.allLeads, sourceFilter, topic, search]);
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1296,6 +1300,21 @@ export default function OficinaVirtualPage() {
                 <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
               </div>
 
+              <div className="of-pills-wrap" style={{ marginBottom: 4 }}>
+                <button onClick={() => setSourceFilter('all')} className={`of-topic-btn ${sourceFilter === 'all' ? 'of-topic-btn-active' : ''}`}>
+                  Todos los canales ({data.allLeads?.length ?? 0})
+                </button>
+                <button onClick={() => setSourceFilter('web')} className={`of-topic-btn ${sourceFilter === 'web' ? 'of-topic-btn-active' : ''}`}>
+                  🌐 Formulario Web ({(data.allLeads || []).filter((l) => l.source === 'web').length})
+                </button>
+                <button onClick={() => setSourceFilter('instagram')} className={`of-topic-btn ${sourceFilter === 'instagram' ? 'of-topic-btn-active' : ''}`}>
+                  📸 Instagram DM ({(data.allLeads || []).filter((l) => l.source === 'instagram').length})
+                </button>
+                <button onClick={() => setSourceFilter('pendiente')} className={`of-topic-btn ${sourceFilter === 'pendiente' ? 'of-topic-btn-active' : ''}`}>
+                  ⏳ Solo Pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente').length})
+                </button>
+              </div>
+
               <div className="of-pills-wrap">
                 {TOPIC_PILLS.map((p) => {
                   const cnt = p.key === 'all' ? (data.allLeads?.length ?? 0) : (data.allLeads || []).filter((l) => l.tags.includes(p.key)).length;
@@ -1337,7 +1356,7 @@ export default function OficinaVirtualPage() {
                           </div>
                         </td>
                         <td>
-                          <select className="of-select" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={lead.advisorSlug || ''} onChange={(e) => handleUpdateLead(lead.clientId, { advisorSlug: e.target.value })}>
+                          <select className="of-select" style={{ width: 'auto', padding: '6px 32px 6px 10px', fontSize: 12 }} value={lead.advisorSlug || ''} onChange={(e) => handleUpdateLead(lead.clientId, { advisorSlug: e.target.value })}>
                             <option value="">Sin asignar</option>
                             {data.advisors.map((a) => (
                               <option key={a.slug} value={a.slug}>{a.name}</option>
@@ -1345,7 +1364,7 @@ export default function OficinaVirtualPage() {
                           </select>
                         </td>
                         <td>
-                          <select className="of-select" style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }} value={lead.status} onChange={(e) => handleUpdateLead(lead.clientId, { status: e.target.value })}>
+                          <select className="of-select" style={{ width: 'auto', padding: '6px 32px 6px 10px', fontSize: 12 }} value={lead.status} onChange={(e) => handleUpdateLead(lead.clientId, { status: e.target.value })}>
                             <option value="pendiente">Pendiente</option>
                             <option value="contactado">Contactado</option>
                             <option value="en_gestion">En gestión</option>
@@ -1356,7 +1375,20 @@ export default function OficinaVirtualPage() {
                           {lead.source === 'instagram' ? (
                             <button onClick={() => handleOpenChat(lead)} className="of-btn-outline">Ver</button>
                           ) : (
-                            <span className="of-pill of-pill-dark">Web</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span className="of-pill of-pill-dark">Web</span>
+                              {lead.whatsapp && (
+                                <a
+                                  href={`https://wa.me/${lead.whatsapp.replace(/\D/g, '')}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="of-btn-green"
+                                  style={{ padding: '4px 8px', fontSize: 11 }}
+                                >
+                                  WA ↗
+                                </a>
+                              )}
+                            </div>
                           )}
                         </td>
                       </tr>
