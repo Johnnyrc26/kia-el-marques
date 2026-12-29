@@ -101,7 +101,7 @@ export default function Navbar() {
                         onClick={closeAll}
                       >
                         <div className="mega-model-img-wrap">
-                          <img src={m.image} alt={m.name} className="mega-model-img" />
+                          <img src={m.image} alt={m.name} className="mega-model-img" loading="lazy" decoding="async" width={88} height={54} />
                         </div>
                         <div className="mega-model-info">
                           <span className="mega-model-name">{m.name}</span>
@@ -188,7 +188,7 @@ export default function Navbar() {
                     className="mobile-model-item"
                     onClick={closeAll}
                   >
-                    <img src={m.image} alt={m.name} className="mobile-model-img" />
+                    <img src={m.image} alt={m.name} className="mobile-model-img" loading="lazy" decoding="async" width={72} height={44} />
                     <div>
                       <strong className="mobile-model-name">{m.name}</strong>
                       <span className="mobile-model-cat">{m.category}</span>

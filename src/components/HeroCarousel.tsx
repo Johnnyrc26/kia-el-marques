@@ -47,7 +47,12 @@ const HERO_SLIDES: HeroSlide[] = [
 export default function HeroCarousel() {
   const [current, setCurrent] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   useEffect(() => {
     if (isPaused) return;
@@ -84,6 +89,7 @@ export default function HeroCarousel() {
     >
       <div className="hero-carousel-viewport">
         {HERO_SLIDES.map((slide, idx) => {
+          if (idx > 0 && !hydrated) return null;
           const isActive = idx === current;
           return (
             <Link
@@ -99,6 +105,8 @@ export default function HeroCarousel() {
                 alt={slide.alt}
                 fill
                 priority={idx === 0}
+                fetchPriority={idx === 0 ? 'high' : 'low'}
+                quality={72}
                 loading={idx === 0 ? 'eager' : 'lazy'}
                 sizes="(max-width: 900px) 100vw, 560px"
                 className="hero-carousel-img"
