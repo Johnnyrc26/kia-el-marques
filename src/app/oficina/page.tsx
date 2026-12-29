@@ -1303,36 +1303,68 @@ export default function OficinaVirtualPage() {
                 <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
               </div>
 
-              <div className="of-pills-wrap" style={{ marginBottom: 4 }}>
+              <div className="of-pills-wrap" style={{ marginBottom: 10 }}>
                 <button onClick={() => setSourceFilter('all')} className={`of-topic-btn ${sourceFilter === 'all' ? 'of-topic-btn-active' : ''}`}>
-                  Todos los canales ({data.allLeads?.length ?? 0})
+                  Todos ({data.allLeads?.length ?? 0})
                 </button>
                 <button onClick={() => setSourceFilter('web')} className={`of-topic-btn ${sourceFilter === 'web' ? 'of-topic-btn-active' : ''}`}>
-                  🌐 Formulario Web ({(data.allLeads || []).filter((l) => l.source === 'web').length})
+                  🌐 Web ({(data.allLeads || []).filter((l) => l.source === 'web').length})
                 </button>
                 <button onClick={() => setSourceFilter('instagram')} className={`of-topic-btn ${sourceFilter === 'instagram' ? 'of-topic-btn-active' : ''}`}>
-                  📸 Instagram DM ({(data.allLeads || []).filter((l) => l.source === 'instagram').length})
+                  📸 Instagram ({(data.allLeads || []).filter((l) => l.source === 'instagram').length})
                 </button>
+                <span style={{ width: 1, height: 22, background: '#E2E8F0', margin: '0 4px', alignSelf: 'center' }} />
                 <button onClick={() => setOnlyUnassigned((v) => !v)} className={`of-topic-btn ${onlyUnassigned ? 'of-topic-btn-active' : ''}`}>
                   👤 Sin asesor ({(data.allLeads || []).filter((l) => !l.advisorSlug && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
                 <button onClick={() => setOnlyPending((v) => !v)} className={`of-topic-btn ${onlyPending ? 'of-topic-btn-active' : ''}`}>
-                  ⏳ Solo pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
+                  ⏳ Pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
               </div>
 
-              <div className="of-pills-wrap">
-                {TOPIC_PILLS.map((p) => {
-                  const cnt = p.key === 'all' ? (data.allLeads?.length ?? 0) : (data.allLeads || []).filter((l) => l.tags.includes(p.key)).length;
-                  return (
-                    <button key={p.key} onClick={() => setTopic(p.key)} className={`of-topic-btn ${topic === p.key ? 'of-topic-btn-active' : ''}`}>
-                      {p.label} ({cnt})
-                    </button>
-                  );
-                })}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+                <input
+                  className="of-input"
+                  style={{ flex: '1 1 260px', maxWidth: 420 }}
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar por nombre, @usuario, WhatsApp, banco o modelo..."
+                />
+                <select
+                  className="of-select"
+                  style={{ width: 'auto', minWidth: 220 }}
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                >
+                  <option value="all">Todos los tópicos (presupuesto / banco / modelo)</option>
+                  {TOPIC_PILLS.filter((p) => !['all', 'instagram', 'web'].includes(p.key)).map((p) => {
+                    const cnt = (data.allLeads || []).filter(
+                      (l) => l.tags.includes(p.key) && (sourceFilter === 'all' || l.source === sourceFilter)
+                    ).length;
+                    return (
+                      <option key={p.key} value={p.key}>
+                        {p.label} ({cnt})
+                      </option>
+                    );
+                  })}
+                </select>
+                {(sourceFilter !== 'all' || onlyUnassigned || onlyPending || topic !== 'all' || search) && (
+                  <button
+                    type="button"
+                    className="of-btn-outline"
+                    onClick={() => {
+                      setSourceFilter('all');
+                      setOnlyUnassigned(false);
+                      setOnlyPending(false);
+                      setTopic('all');
+                      setSearch('');
+                    }}
+                  >
+                    Limpiar filtros
+                  </button>
+                )}
               </div>
-
-              <input className="of-input" style={{ maxWidth: 420 }} type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre, @usuario, WhatsApp, banco o modelo..." />
 
               <div className="of-table-wrap">
                 <table className="of-table">
