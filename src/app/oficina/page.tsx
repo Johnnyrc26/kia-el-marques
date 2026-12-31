@@ -136,7 +136,8 @@ export default function OficinaVirtualPage() {
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team' | 'admin_users'>('muro');
+  const [activeTab, setActiveTab] = useState<'pulso' | 'muro' | 'inventario' | 'calendario' | 'leads' | 'admin_crm' | 'admin_team' | 'admin_users' | 'analitica'>('muro');
+  const [crmSubTab, setCrmSubTab] = useState<'bandeja' | 'asesores'>('bandeja');
   const [officeUsers, setOfficeUsers] = useState<Array<{ email: string; name: string; role: string; advisor_slug: string | null }>>([]);
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserName, setNewUserName] = useState('');
@@ -149,12 +150,8 @@ export default function OficinaVirtualPage() {
   useEffect(() => {
     try {
       const savedTab = sessionStorage.getItem('oficina_active_tab') as typeof activeTab | null;
-      const savedMode = sessionStorage.getItem('oficina_workspace_mode') as 'oficina' | 'bi' | null;
-      if (savedTab && ['muro', 'inventario', 'calendario', 'leads', 'admin_crm', 'admin_team', 'admin_users'].includes(savedTab)) {
+      if (savedTab && ['pulso', 'muro', 'inventario', 'calendario', 'leads', 'admin_crm', 'admin_team', 'admin_users', 'analitica'].includes(savedTab)) {
         setActiveTab(savedTab);
-      }
-      if (savedMode === 'oficina' || savedMode === 'bi') {
-        setWorkspaceMode(savedMode);
       }
     } catch {
       // ignore storage errors
@@ -164,14 +161,22 @@ export default function OficinaVirtualPage() {
   }, []);
 
   useEffect(() => {
+    if (!hydratedNav || !data) return;
+    if (data.user.role === 'superadmin' && !sessionStorage.getItem('oficina_active_tab')) {
+      setActiveTab('pulso');
+    } else if (data.user.role !== 'superadmin' && (activeTab === 'pulso' || activeTab === 'analitica' || activeTab === 'admin_users')) {
+      setActiveTab('muro');
+    }
+  }, [data?.user.role, hydratedNav]);
+
+  useEffect(() => {
     if (!hydratedNav) return;
     try {
       sessionStorage.setItem('oficina_active_tab', activeTab);
-      sessionStorage.setItem('oficina_workspace_mode', workspaceMode);
     } catch {
       // ignore
     }
-  }, [activeTab, workspaceMode, hydratedNav]);
+  }, [activeTab, hydratedNav]);
   const [quickCitaType, setQuickCitaType] = useState<'cita' | 'entrega'>('cita');
   const [quickCitaDate, setQuickCitaDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [quickCitaTime, setQuickCitaTime] = useState('10:00');
@@ -219,7 +224,9 @@ export default function OficinaVirtualPage() {
   const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'instagram'>('all');
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
-  const [dateRange, setDateRange] = useState<'today' | '7d' | '30d' | 'all'>('all');
+  const [dateRange, setDateRange] = useState<'today' | '7d' | '30d' | 'all'>('7d');
+  const [crmPage, setCrmPage] = useState(1);
+  const CRM_PAGE_SIZE = 15;
   const [copiedExecReport, setCopiedExecReport] = useState(false);
   const [lastAssigned, setLastAssigned] = useState<{ lead: LeadItem; advisorSlug: string; advisorName: string } | null>(null);
   const [search, setSearch] = useState('');
@@ -536,6 +543,10 @@ export default function OficinaVirtualPage() {
   const handleOpenChat = async (lead: LeadItem) => {
     setOpenLead(lead);
     setTurns([]);
+    if (lead.source === 'web') {
+      setLoadingChat(false);
+      return;
+    }
     setLoadingChat(true);
     try {
       const res = await fetch(`/api/oficina/conversation?clientId=${encodeURIComponent(lead.clientId)}`, {
@@ -588,7 +599,7 @@ export default function OficinaVirtualPage() {
     const all = data?.allLeads || [];
     const todayLeads = all.filter((l) => isWithinDateRange(l.lastAt, 'today'));
     const unassignedWeb = all.filter((l) => l.source === 'web' && !l.advisorSlug).length;
-    const unassignedIg = all.filter((l) => l.source === 'instagram' && !l.advisorSlug).length;
+    const unassignedIg = all.filter((l) => l.source === 'instagram' && !l.advisorSlug && isWithinDateRange(l.lastAt, '7d') && !!l.whatsapp).length;
     const rangeList = adminLeadsInRange;
     const banesco = rangeList.filter((l) => l.tags.includes('banesco')).length;
     const provincial = rangeList.filter((l) => l.tags.includes('provincial')).length;
@@ -676,13 +687,23 @@ export default function OficinaVirtualPage() {
     return list.filter((l) => {
       if (sourceFilter === 'web' && l.source !== 'web') return false;
       if (sourceFilter === 'instagram' && l.source !== 'instagram') return false;
-      if (onlyUnassigned && l.advisorSlug) return false;
+      if (onlyUnassigned && (l.advisorSlug || (l.source === 'instagram' && !l.whatsapp))) return false;
       if (onlyPending && l.status !== 'pendiente') return false;
       if (topic !== 'all' && !l.tags.includes(topic)) return false;
       if (!q) return true;
       return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
     });
   }, [adminLeadsInRange, sourceFilter, onlyUnassigned, onlyPending, topic, search]);
+
+  useEffect(() => {
+    setCrmPage(1);
+  }, [dateRange, sourceFilter, onlyUnassigned, onlyPending, topic, search]);
+
+  const crmTotalPages = Math.max(1, Math.ceil(filteredAdminLeads.length / CRM_PAGE_SIZE));
+  const paginatedAdminLeads = useMemo(() => {
+    const start = (crmPage - 1) * CRM_PAGE_SIZE;
+    return filteredAdminLeads.slice(start, start + CRM_PAGE_SIZE);
+  }, [filteredAdminLeads, crmPage]);
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -792,206 +813,361 @@ export default function OficinaVirtualPage() {
       ? 'Super Admin'
       : effectiveRole === 'admin'
       ? 'Admin'
+      : effectiveRole === 'administrativo'
+      ? 'Administrativo'
+      : effectiveRole === 'areas'
+      ? 'Áreas (Servicio/Taller)'
       : effectiveRole === 'advisor'
       ? 'Asesor'
       : 'Equipo';
 
+  const currentSectionTitle =
+    activeTab === 'pulso'
+      ? 'Pulso de Hoy'
+      : activeTab === 'admin_crm'
+      ? 'Clientes & Asesores'
+      : activeTab === 'analitica'
+      ? 'Analítica & Bot'
+      : activeTab === 'leads'
+      ? 'Mis Leads Asignados'
+      : activeTab === 'inventario'
+      ? 'Inventario & Bancos'
+      : activeTab === 'calendario'
+      ? 'Calendario del Equipo'
+      : activeTab === 'admin_users'
+      ? 'Gestor de Usuarios'
+      : 'Muro & Noticias';
+
+  const navItems: Array<{ key: typeof activeTab; label: string; badge?: number; alert?: boolean; show: boolean }> = [
+    { key: 'pulso', label: 'Pulso de Hoy', show: effectiveRole === 'superadmin' },
+    {
+      key: 'admin_crm',
+      label: 'Clientes & Asesores',
+      badge: adminKpis.unassignedTotal > 0 ? adminKpis.unassignedTotal : (data?.allLeads?.length ?? 0),
+      alert: adminKpis.unassignedTotal > 0,
+      show: isAdmin,
+    },
+    { key: 'analitica', label: 'Analítica & Bot', show: effectiveRole === 'superadmin' },
+    { key: 'leads', label: 'Mis Leads', badge: data?.myLeads?.length ?? 0, show: data?.user.role === 'advisor' },
+    { key: 'muro', label: 'Muro & Noticias', show: true },
+    { key: 'inventario', label: 'Inventario & Bancos', show: true },
+    { key: 'calendario', label: 'Calendario', badge: events.length, show: true },
+    { key: 'admin_users', label: 'Usuarios', badge: officeUsers.length, show: effectiveRole === 'superadmin' },
+  ];
+
   return (
-    <div className="of-root">
-      <header className="of-topbar">
-        <div className="of-topbar-inner">
-          <div className="of-brand">
-            <svg viewBox="0 9.15 24 5.65" className="of-logo" aria-label="Kia">
-              <path d="M13.923 14.175c0 .046.015.072.041.072a.123.123 0 0 0 .058-.024l7.48-4.854a.72.72 0 0 1 .432-.13h1.644c.252 0 .422.168.422.42v3.139c0 .38-.084.6-.42.801l-1.994 1.2a.137.137 0 0 1-.067.024c-.024 0-.048-.019-.048-.088v-3.663c0-.043-.012-.071-.041-.071a.113.113 0 0 0-.058.024l-5.466 3.551a.733.733 0 0 1-.42.127h-3.624c-.254 0-.422-.168-.422-.422V9.757c0-.033-.015-.064-.044-.064a.118.118 0 0 0-.057.024L7.732 11.88c-.036.024-.046.041-.046.058 0 .014.008.029.032.055l2.577 2.575c.034.034.058.06.058.089 0 .024-.039.043-.084.043H7.94c-.183 0-.324-.026-.423-.125l-1.562-1.56a.067.067 0 0 0-.048-.024.103.103 0 0 0-.048.015l-2.61 1.57a.72.72 0 0 1-.423.122H.425C.168 14.7 0 14.53 0 14.279v-3.08c0-.38.084-.6.422-.8L2.43 9.192a.103.103 0 0 1 .052-.016c.032 0 .048.03.048.1V13.4c0 .043.01.063.041.063a.144.144 0 0 0 .06-.024L9.407 9.36a.733.733 0 0 1 .446-.124h3.648c.252 0 .422.168.422.42l-.002 4.518z" />
-            </svg>
-            <span className="of-divider" />
-            <div>
-              <div className="of-title">Oficina Virtual</div>
-              <div className="of-subtitle">Kia El Marqués · {isSuper ? 'Modo Super Admin' : 'Portal Interno'}</div>
-            </div>
+    <div className="of-shell">
+      {/* SIDEBAR UNIFICADO (DESKTOP) */}
+      <aside className="of-sidebar">
+        <div className="of-sb-brand">
+          <svg viewBox="0 9.15 24 5.65" className="of-sb-logo" aria-label="Kia">
+            <path d="M13.923 14.175c0 .046.015.072.041.072a.123.123 0 0 0 .058-.024l7.48-4.854a.72.72 0 0 1 .432-.13h1.644c.252 0 .422.168.422.42v3.139c0 .38-.084.6-.42.801l-1.994 1.2a.137.137 0 0 1-.067.024c-.024 0-.048-.019-.048-.088v-3.663c0-.043-.012-.071-.041-.071a.113.113 0 0 0-.058.024l-5.466 3.551a.733.733 0 0 1-.42.127h-3.624c-.254 0-.422-.168-.422-.422V9.757c0-.033-.015-.064-.044-.064a.118.118 0 0 0-.057.024L7.732 11.88c-.036.024-.046.041-.046.058 0 .014.008.029.032.055l2.577 2.575c.034.034.058.06.058.089 0 .024-.039.043-.084.043H7.94c-.183 0-.324-.026-.423-.125l-1.562-1.56a.067.067 0 0 0-.048-.024.103.103 0 0 0-.048.015l-2.61 1.57a.72.72 0 0 1-.423.122H.425C.168 14.7 0 14.53 0 14.279v-3.08c0-.38.084-.6.422-.8L2.43 9.192a.103.103 0 0 1 .052-.016c.032 0 .048.03.048.1V13.4c0 .043.01.063.041.063a.144.144 0 0 0 .06-.024L9.407 9.36a.733.733 0 0 1 .446-.124h3.648c.252 0 .422.168.422.42l-.002 4.518z" />
+          </svg>
+          <div>
+            <div className="of-sb-title">Oficina Virtual</div>
+            <div className="of-sb-sub">Kia El Marqués</div>
+          </div>
+        </div>
+
+        <nav className="of-sb-section">
+          <div className="of-sb-label">Navegación</div>
+          {navItems.filter((n) => n.show).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setActiveTab(item.key)}
+              className={`of-sb-item ${activeTab === item.key ? 'of-sb-item-active' : ''}`}
+            >
+              <span>{item.label}</span>
+              {typeof item.badge === 'number' && (
+                <span className={`of-sb-badge ${item.alert && activeTab !== item.key ? 'of-sb-badge-alert' : ''}`}>
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div className="of-sb-section">
+          <div className="of-sb-label">Herramientas</div>
+          <a href="https://inventario.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-sb-item">
+            <span>Inventario Kia</span>
+            <span style={{ opacity: 0.6 }}>↗</span>
+          </a>
+          <a href="https://recepcion.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-sb-item">
+            <span>Recepción</span>
+            <span style={{ opacity: 0.6 }}>↗</span>
+          </a>
+          {data?.myAdvisorCard && (
+            <a href={data.myAdvisorCard.url} target="_blank" rel="noopener noreferrer" className="of-sb-item">
+              <span>Mi Enlace Asesor</span>
+              <span style={{ opacity: 0.6 }}>↗</span>
+            </a>
+          )}
+        </div>
+
+        <div className="of-sb-footer">
+          <div style={{ fontSize: 11, color: '#94A3B8', padding: '0 6px' }}>
+            {displayName} · <strong style={{ color: '#E2E8F0' }}>{displayRoleLabel}</strong>
+          </div>
+        </div>
+      </aside>
+
+      {/* CONTENIDO PRINCIPAL */}
+      <div className="of-content-wrap">
+        <header className="of-topbar-slim">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="of-mobile-only-logo">
+              <svg viewBox="0 9.15 24 5.65" style={{ height: 18, width: 74, fill: '#05141F', display: 'block', flexShrink: 0 }} aria-label="Kia">
+                <path d="M13.923 14.175c0 .046.015.072.041.072a.123.123 0 0 0 .058-.024l7.48-4.854a.72.72 0 0 1 .432-.13h1.644c.252 0 .422.168.422.42v3.139c0 .38-.084.6-.42.801l-1.994 1.2a.137.137 0 0 1-.067.024c-.024 0-.048-.019-.048-.088v-3.663c0-.043-.012-.071-.041-.071a.113.113 0 0 0-.058.024l-5.466 3.551a.733.733 0 0 1-.42.127h-3.624c-.254 0-.422-.168-.422-.422V9.757c0-.033-.015-.064-.044-.064a.118.118 0 0 0-.057.024L7.732 11.88c-.036.024-.046.041-.046.058 0 .014.008.029.032.055l2.577 2.575c.034.034.058.06.058.089 0 .024-.039.043-.084.043H7.94c-.183 0-.324-.026-.423-.125l-1.562-1.56a.067.067 0 0 0-.048-.024.103.103 0 0 0-.048.015l-2.61 1.57a.72.72 0 0 1-.423.122H.425C.168 14.7 0 14.53 0 14.279v-3.08c0-.38.084-.6.422-.8L2.43 9.192a.103.103 0 0 1 .052-.016c.032 0 .048.03.048.1V13.4c0 .043.01.063.041.063a.144.144 0 0 0 .06-.024L9.407 9.36a.733.733 0 0 1 .446-.124h3.648c.252 0 .422.168.422.42l-.002 4.518z" />
+              </svg>
+              <span style={{ width: 1, height: 18, background: '#CBD5E1' }} />
+            </span>
+            <h1 className="of-topbar-title">{currentSectionTitle}</h1>
+            {previewEmail && (
+              <span className="of-pill of-pill-sky">Vista previa: {displayRoleLabel}</span>
+            )}
           </div>
 
-          <div className="of-topbar-right">
-            {effectiveRole === 'superadmin' && (
-              <div className="of-mode-switch">
+          <div className="of-role-wrap">
+            <button
+              type="button"
+              className="of-role-trigger"
+              style={{ background: '#05141F', color: '#FFFFFF', borderColor: '#05141F' }}
+              onClick={() => setRoleMenuOpen((v) => !v)}
+            >
+              <span className="of-avatar">{displayInitials}</span>
+              <span className="of-role-meta">
+                <span className="of-role-name" style={{ display: 'block', color: '#FFFFFF' }}>
+                  {displayName}
+                </span>
+                <span className="of-role-sub" style={{ display: 'block', color: '#94A3B8' }}>{displayRoleLabel}</span>
+              </span>
+              <span style={{ fontSize: 10, opacity: 0.8, marginLeft: 4 }}>▾</span>
+            </button>
+
+            {roleMenuOpen && (
+              <div className="of-role-menu" onMouseLeave={() => setRoleMenuOpen(false)}>
+                {isSuper && (
+                  <>
+                    <div className="of-role-group">Previsualizar como (solo Super Admin)</div>
+                    {PREVIEW_ACCOUNTS.map((acc) => {
+                      const selected = activeEmail === acc.email;
+                      return (
+                        <button
+                          key={acc.email}
+                          type="button"
+                          className={`of-role-item ${selected ? 'of-role-item-active' : ''}`}
+                          onClick={() => {
+                            setPreviewEmail(acc.email === sessionUser.email ? null : acc.email);
+                            setRoleMenuOpen(false);
+                          }}
+                        >
+                          <span>{acc.name} · <small style={{ opacity: 0.65 }}>{acc.role}</small></span>
+                          {selected && <span style={{ color: '#0284C7', fontWeight: 800 }}>✓</span>}
+                        </button>
+                      );
+                    })}
+                    <div style={{ borderTop: '1px solid #e2e8f0', margin: '6px 0' }} />
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => setWorkspaceMode('oficina')}
-                  className={`of-mode-btn ${workspaceMode === 'oficina' ? 'of-mode-btn-active' : ''}`}
-                >
-                  🏢 Oficina Virtual
-                </button>
-                <button
-                  type="button"
+                  className="of-role-item"
+                  style={{ color: '#dc2626', fontWeight: 700 }}
                   onClick={() => {
-                    setPreviewEmail(null);
-                    setWorkspaceMode('bi');
+                    setRoleMenuOpen(false);
+                    handleOfficeLogout();
                   }}
-                  className={`of-mode-btn ${workspaceMode === 'bi' ? 'of-mode-btn-active' : ''}`}
                 >
-                  ⚡ Centro de Control BI
+                  <span>Cerrar sesión</span>
                 </button>
               </div>
             )}
-
-            <div className="of-role-wrap">
-              <button
-                type="button"
-                className="of-role-trigger"
-                onClick={() => setRoleMenuOpen((v) => !v)}
-              >
-                <span className="of-avatar">{displayInitials}</span>
-                <span className="of-role-meta">
-                  <span className="of-role-name" style={{ display: 'block' }}>
-                    {displayName}{previewEmail ? ' (Vista previa)' : ''}
-                  </span>
-                  <span className="of-role-sub" style={{ display: 'block' }}>{displayRoleLabel}</span>
-                </span>
-                <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 4 }}>▾</span>
-              </button>
-
-              {roleMenuOpen && (
-                <div className="of-role-menu" onMouseLeave={() => setRoleMenuOpen(false)}>
-                  {isSuper && (
-                    <>
-                      <div className="of-role-group">Previsualizar como (solo Super Admin)</div>
-                      {PREVIEW_ACCOUNTS.map((acc) => {
-                        const selected = activeEmail === acc.email;
-                        return (
-                          <button
-                            key={acc.email}
-                            type="button"
-                            className={`of-role-item ${selected ? 'of-role-item-active' : ''}`}
-                            onClick={() => {
-                              setPreviewEmail(acc.email === sessionUser.email ? null : acc.email);
-                              setRoleMenuOpen(false);
-                            }}
-                          >
-                            <span>{acc.name} · <small style={{ opacity: 0.65 }}>{acc.role}</small></span>
-                            {selected && <span style={{ color: '#0284C7', fontWeight: 800 }}>✓</span>}
-                          </button>
-                        );
-                      })}
-                      <div style={{ borderTop: '1px solid #e2e8f0', margin: '6px 0' }} />
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="of-role-item"
-                    style={{ color: '#dc2626', fontWeight: 700 }}
-                    onClick={() => {
-                      setRoleMenuOpen(false);
-                      handleOfficeLogout();
-                    }}
-                  >
-                    <span>Cerrar sesión</span>
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="of-main">
-        {isSuper && workspaceMode === 'bi' ? (
-          <CentroControlBIView adminKey={adminKey} />
-        ) : (
-          <>
-        {error && <div className="of-card" style={{ borderColor: '#FCA5A5', color: '#991B1B' }}>{error}</div>}
-
-        {/* ACCESOS DIRECTOS */}
-        <section className="of-quick-grid">
-          <a href="https://inventario.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
-            <div>
-              <div className="of-quick-kicker">Acceso directo</div>
-              <div className="of-quick-title">Inventario Kia</div>
-              <div className="of-quick-desc">Disponibilidad, precios y proformas</div>
-            </div>
-            <span className="of-quick-arrow">↗</span>
-          </a>
-
-          <a href="https://recepcion.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
-            <div>
-              <div className="of-quick-kicker">Acceso directo</div>
-              <div className="of-quick-title">Recepción de Unidades</div>
-              <div className="of-quick-desc">Gandolas, fotos e inspecciones</div>
-            </div>
-            <span className="of-quick-arrow">↗</span>
-          </a>
-
-          {data?.myAdvisorCard ? (
-            <a
-              href={data.myAdvisorCard.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="of-quick-card of-quick-light"
+        {/* BARRA MÓVIL COMPACTA */}
+        <nav className="of-mobile-nav-strip">
+          {navItems.filter((n) => n.show).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setActiveTab(item.key)}
+              className={`of-mobile-nav-pill ${activeTab === item.key ? 'of-mobile-nav-pill-active' : ''}`}
             >
-              <div>
-                <div className="of-quick-kicker">Mi Perfil de Asesor</div>
-                <div className="of-quick-title">{data.user.name}</div>
-                <div className="of-quick-desc">{data.user.email}</div>
-              </div>
-              <span className="of-quick-arrow">↗</span>
-            </a>
-          ) : (
-            <div className="of-session-card">
-              <div className="of-session-top">
-                <span className="of-quick-kicker">Sesión activa</span>
-                <span className="of-badge-role">
-                  {displayRoleLabel}
-                </span>
-              </div>
-              <div>
-                <div style={{ fontSize: 16, fontWeight: 700, marginTop: 8 }}>{data?.user.name || 'Cargando...'}</div>
-                <div className="of-muted">{data?.user.email}</div>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* TABS */}
-        <nav className="of-tabs">
-          <button onClick={() => setActiveTab('muro')} className={`of-tab ${activeTab === 'muro' ? 'of-tab-active' : ''}`}>
-            Inicio · Muro
-          </button>
-
-          <button onClick={() => setActiveTab('inventario')} className={`of-tab ${activeTab === 'inventario' ? 'of-tab-active' : ''}`}>
-            Inventario & Bancos
-          </button>
-
-          <button onClick={() => setActiveTab('calendario')} className={`of-tab ${activeTab === 'calendario' ? 'of-tab-active' : ''}`}>
-            Calendario ({events.length})
-          </button>
-
-          {data?.user.role === 'advisor' && (
-            <button onClick={() => setActiveTab('leads')} className={`of-tab ${activeTab === 'leads' ? 'of-tab-active' : ''}`}>
-              Mis Leads ({data.myLeads?.length ?? 0})
+              {item.label}{typeof item.badge === 'number' ? ` (${item.badge})` : ''}
             </button>
-          )}
-
-          {isAdmin && (
-            <>
-              <button onClick={() => setActiveTab('admin_crm')} className={`of-tab ${activeTab === 'admin_crm' ? 'of-tab-active' : ''}`}>
-                CRM & Meta Ads ({data?.allLeads?.length ?? 0})
-              </button>
-              <button onClick={() => setActiveTab('admin_team')} className={`of-tab ${activeTab === 'admin_team' ? 'of-tab-active' : ''}`}>
-                Asignaciones por Asesor
-              </button>
-              {effectiveRole === 'superadmin' && (
-                <button onClick={() => setActiveTab('admin_users')} className={`of-tab ${activeTab === 'admin_users' ? 'of-tab-active' : ''}`}>
-                  Usuarios ({officeUsers.length})
-                </button>
-              )}
-            </>
-          )}
+          ))}
         </nav>
 
-        {loading && !data && <div className="of-card" style={{ textAlign: 'center' }}>Cargando datos en vivo de Kia El Marqués...</div>}
+        <main className="of-workspace-inner">
+          {error && <div className="of-card" style={{ borderColor: '#FCA5A5', color: '#991B1B', marginBottom: 16 }}>{error}</div>}
+          {loading && !data && <div className="of-card" style={{ textAlign: 'center' }}>Cargando datos en vivo de Kia El Marqués...</div>}
+
+          {/* TAB PULSO DE HOY (HOME EJECUTIVO SUPER ADMIN) */}
+          {data && effectiveRole === 'superadmin' && activeTab === 'pulso' && (
+            <div className="of-col-stack">
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <div className="of-muted">Resumen ejecutivo en tiempo real · Kia El Marqués</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" onClick={copyExecutiveReport} className="of-btn-primary">
+                    {copiedExecReport ? '✓ Reporte Ejecutivo copiado' : '📋 Copiar Reporte Ejecutivo'}
+                  </button>
+                  <button type="button" onClick={() => setActiveTab('analitica')} className="of-btn-outline">
+                    Ver Analítica &amp; Bot →
+                  </button>
+                </div>
+              </div>
+
+              <section className="of-quick-grid" style={{ marginBottom: 4 }}>
+                <a href="https://inventario.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+                  <div>
+                    <div className="of-quick-kicker">Acceso directo</div>
+                    <div className="of-quick-title">Inventario Kia</div>
+                    <div className="of-quick-desc">Disponibilidad, precios y proformas</div>
+                  </div>
+                  <span className="of-quick-arrow">↗</span>
+                </a>
+                <a href="https://recepcion.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+                  <div>
+                    <div className="of-quick-kicker">Acceso directo</div>
+                    <div className="of-quick-title">Recepción de Unidades</div>
+                    <div className="of-quick-desc">Gandolas, fotos e inspecciones</div>
+                  </div>
+                  <span className="of-quick-arrow">↗</span>
+                </a>
+                <div className="of-session-card">
+                  <div className="of-session-top">
+                    <span className="of-quick-kicker">Sesión activa</span>
+                    <span className="of-badge-role">{displayRoleLabel}</span>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 700, marginTop: 8 }}>{data.user.name}</div>
+                    <div className="of-muted">{data.user.email}</div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="of-kpi-grid">
+                <div className="of-card" style={{ cursor: 'pointer' }} onClick={() => { setDateRange('today'); setActiveTab('admin_crm'); }}>
+                  <div className="of-quick-kicker">Nuevos Hoy (Web + IG)</div>
+                  <div className="of-kpi-val">{adminKpis.todayTotal}</div>
+                  <div className="of-muted">Web: {adminKpis.todayWeb} · Instagram: {adminKpis.todayIg}</div>
+                </div>
+                <div className="of-card" style={{ cursor: 'pointer', borderColor: adminKpis.unassignedTotal > 0 ? '#FCA5A5' : undefined }} onClick={() => { setOnlyUnassigned(true); setDateRange('all'); setActiveTab('admin_crm'); }}>
+                  <div className="of-quick-kicker">Sin Asesor (Urgente)</div>
+                  <div className="of-kpi-val" style={{ color: adminKpis.unassignedTotal > 0 ? '#DC2626' : '#05141F' }}>
+                    {adminKpis.unassignedTotal}
+                  </div>
+                  <div className="of-muted">Web: {adminKpis.unassignedWeb} · IG: {adminKpis.unassignedIg} · Clic para asignar</div>
+                </div>
+                <div className="of-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('analitica')}>
+                  <div className="of-quick-kicker">Bot IG 24h</div>
+                  <div className="of-kpi-val">{data.botHealth?.agent24h ?? 0} resp.</div>
+                  <div className="of-muted">{data.botHealth?.client24h ?? 0} msgs recibidos · Ver alertas →</div>
+                </div>
+                <div className="of-card" style={{ cursor: 'pointer' }} onClick={() => setActiveTab('analitica')}>
+                  <div className="of-quick-kicker">Inversión Meta Acumulada</div>
+                  <div className="of-kpi-val">{data.metaSummary ? `$${data.metaSummary.spendUsd.toFixed(0)}` : '—'}</div>
+                  <div className="of-muted">{data.metaSummary ? `${data.metaSummary.clicks.toLocaleString()} clics · ${data.metaSummary.leads} conv.` : 'Conectado en Analítica'}</div>
+                </div>
+              </section>
+
+              <div className="of-pulse-grid">
+                <section className="of-card">
+                  <div className="of-section-head">
+                    <div>
+                      <h2 className="of-h2">Pendientes urgentes por asignar</h2>
+                      <div className="of-muted">Toca cualquier cliente para ver su resumen completo, asignar asesor y enviar por WhatsApp.</div>
+                    </div>
+                    <button type="button" onClick={() => { setOnlyUnassigned(true); setActiveTab('admin_crm'); }} className="of-btn-outline">
+                      Ver todos →
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                    {(data.allLeads || []).filter((l) => !l.advisorSlug).slice(0, 6).map((lead) => (
+                      <div key={lead.clientId} className="of-urgent-row" onClick={() => handleOpenChat(lead)}>
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 13.5, color: '#05141F' }}>
+                            {lead.name || (lead.username ? `@${lead.username}` : 'Cliente')}
+                            <span className="of-pill of-pill-gray" style={{ marginLeft: 8, fontSize: 10 }}>
+                              {lead.source === 'web' ? 'Web' : 'IG'}
+                            </span>
+                          </div>
+                          <div className="of-muted" style={{ fontSize: 12 }}>
+                            {[lead.whatsapp, lead.model, lead.lender, lead.initialUsd ? `$${lead.initialUsd.toLocaleString()}` : null].filter(Boolean).join(' · ') || 'Sin detalles aún'}
+                          </div>
+                        </div>
+                        <span className="of-btn-outline" style={{ padding: '4px 10px', fontSize: 11 }}>Abrir ficha →</span>
+                      </div>
+                    ))}
+                    {(data.allLeads || []).filter((l) => !l.advisorSlug).length === 0 && (
+                      <div className="of-muted" style={{ padding: 14, textAlign: 'center' }}>
+                        ✓ Todos los leads calificados tienen asesor asignado.
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                <section className="of-card">
+                  <div className="of-section-head">
+                    <h2 className="of-h2">Últimos avisos del Muro</h2>
+                    <button type="button" onClick={() => setActiveTab('muro')} className="of-btn-outline">Ir al Muro →</button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                    {(data.posts || []).slice(0, 3).map((post) => (
+                      <div key={post.id} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: '#05141F' }}>{post.title}</div>
+                        <div className="of-muted" style={{ fontSize: 12, marginTop: 3 }}>
+                          {post.body.slice(0, 110)}{post.body.length > 110 ? '...' : ''}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* TAB ANALÍTICA & BOT (SUPER ADMIN) */}
+          {data && effectiveRole === 'superadmin' && activeTab === 'analitica' && (
+            <CentroControlBIView adminKey={adminKey} />
+          )}
 
         {/* TAB MURO (LIMPIO, MOBILE-FIRST) */}
         {data && activeTab === 'muro' && (
-          <div className="of-col-stack" style={{ maxWidth: 820 }}>
+          <div className="of-col-stack">
+            <section className="of-quick-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+              <a href="https://inventario.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+                <div>
+                  <div className="of-quick-kicker">Acceso directo</div>
+                  <div className="of-quick-title">Inventario Kia</div>
+                  <div className="of-quick-desc">Disponibilidad, precios y proformas</div>
+                </div>
+                <span className="of-quick-arrow">↗</span>
+              </a>
+              <a href="https://recepcion.kiaelmarques.com" target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+                <div>
+                  <div className="of-quick-kicker">Acceso directo</div>
+                  <div className="of-quick-title">Recepción de Unidades</div>
+                  <div className="of-quick-desc">Gandolas, fotos e inspecciones</div>
+                </div>
+                <span className="of-quick-arrow">↗</span>
+              </a>
+              {data.myAdvisorCard && (
+                <a href={data.myAdvisorCard.url} target="_blank" rel="noopener noreferrer" className="of-quick-card of-quick-light">
+                  <div>
+                    <div className="of-quick-kicker">Mi Perfil de Asesor</div>
+                    <div className="of-quick-title">{data.user.name}</div>
+                    <div className="of-quick-desc">{data.user.email}</div>
+                  </div>
+                  <span className="of-quick-arrow">↗</span>
+                </a>
+              )}
+            </section>
+          <div className="of-pulse-grid">
+          <div className="of-col-stack">
             <div className="of-col-stack">
               <div className="of-section-head">
                 <h2 className="of-h2">Muro de la Empresa</h2>
@@ -1115,6 +1291,60 @@ export default function OficinaVirtualPage() {
                 </>
               )}
             </div>
+          </div>
+
+          <aside className="of-col-stack">
+            <section className="of-card">
+              <div className="of-section-head">
+                <h3 className="of-h2" style={{ fontSize: 15 }}>Próximos Eventos</h3>
+                <button type="button" onClick={() => setActiveTab('calendario')} className="of-btn-outline" style={{ padding: '4px 9px', fontSize: 11 }}>
+                  Ver calendario →
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                {events.slice(0, 4).map((ev) => (
+                  <div key={ev.id} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, color: '#05141F' }}>{ev.title}</div>
+                    <div className="of-muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                      {ev.event_date} · {ev.start_time} · {ev.creator_name}
+                    </div>
+                  </div>
+                ))}
+                {events.length === 0 && (
+                  <div className="of-muted" style={{ fontSize: 12.5, padding: '8px 0' }}>
+                    Sin eventos agendados aún. Puedes crear citas o entregas en Calendario.
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="of-card">
+              <div className="of-section-head">
+                <h3 className="of-h2" style={{ fontSize: 15 }}>Disponible Hoy en Caracas</h3>
+                <button type="button" onClick={() => setActiveTab('inventario')} className="of-btn-outline" style={{ padding: '4px 9px', fontSize: 11 }}>
+                  Ver todo →
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                {(data.inventory || []).filter((i) => i.status === 'green').map((item) => (
+                  <div key={item.model} style={{ padding: '9px 11px', borderRadius: 10, border: '1px solid #BBF7D0', background: '#F0FDF4' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 13.5, color: '#05141F' }}>{item.model}</strong>
+                      <span className="of-pill of-pill-green">{item.label}</span>
+                    </div>
+                    <div className="of-muted" style={{ fontSize: 12, marginTop: 3 }}>{item.price}</div>
+                    <div className="of-muted" style={{ fontSize: 11, marginTop: 2 }}>{item.note}</div>
+                  </div>
+                ))}
+                {(data.inventory || []).filter((i) => i.status === 'green').length === 0 && (
+                  <div className="of-muted" style={{ fontSize: 12.5 }}>
+                    Consulta unidades en Valencia y en tránsito en Inventario &amp; Bancos.
+                  </div>
+                )}
+              </div>
+            </section>
+          </aside>
+          </div>
           </div>
         )}
 
@@ -1430,6 +1660,50 @@ export default function OficinaVirtualPage() {
         {/* TAB CRM & META ADS (ADMIN) */}
         {data && isAdmin && activeTab === 'admin_crm' && (
           <div className="of-col-stack">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div className="of-subtabs" style={{ marginBottom: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setCrmSubTab('bandeja')}
+                  className={`of-subtab ${crmSubTab === 'bandeja' ? 'of-subtab-active' : ''}`}
+                >
+                  Bandeja de Clientes ({filteredAdminLeads.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCrmSubTab('asesores')}
+                  className={`of-subtab ${crmSubTab === 'asesores' ? 'of-subtab-active' : ''}`}
+                >
+                  Rendimiento por Asesor ({data.advisorSummary?.length ?? 0})
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" onClick={copyExecutiveReport} className="of-btn-outline">
+                  {copiedExecReport ? '✓ Reporte copiado' : '📋 Reporte Ejecutivo'}
+                </button>
+                <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
+              </div>
+            </div>
+
+            {crmSubTab === 'asesores' ? (
+              <section className="of-advisor-grid">
+                {(data.advisorSummary || []).map((a) => (
+                  <div key={a.slug} className="of-card">
+                    <div className="of-section-head">
+                      <h3 className="of-h2">{a.name}</h3>
+                      <span className="of-pill of-pill-dark">{a.total} leads</span>
+                    </div>
+                    <div className="of-stat-grid">
+                      <div className="of-stat-box of-stat-amber">{a.pendiente} Pendientes</div>
+                      <div className="of-stat-box of-stat-sky">{a.contactado} Contactados</div>
+                      <div className="of-stat-box of-stat-gray">{a.en_gestion} En gestión</div>
+                      <div className="of-stat-box of-stat-green">{a.cerrado} Cerrados</div>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : (
+            <>
             <section className="of-kpi-grid">
               <div className="of-card">
                 <div className="of-quick-kicker">Bot 24h (Respuestas)</div>
@@ -1442,7 +1716,7 @@ export default function OficinaVirtualPage() {
                 <div className="of-muted">Tel / Nombre / Presupuesto</div>
               </div>
               <div className="of-card">
-                <div className="of-quick-kicker">Inversión Meta (Mes)</div>
+                <div className="of-quick-kicker">Inversión Meta Acumulada</div>
                 <div className="of-kpi-val">{data.metaSummary ? `$${data.metaSummary.spendUsd.toFixed(0)}` : 'Solo Admin'}</div>
                 <div className="of-muted">{data.metaSummary ? `Alcance: ${data.metaSummary.reach.toLocaleString()}` : 'Privado Dirección'}</div>
               </div>
@@ -1525,7 +1799,7 @@ export default function OficinaVirtualPage() {
                 </button>
                 <span style={{ width: 1, height: 22, background: '#E2E8F0', margin: '0 4px', alignSelf: 'center' }} />
                 <button onClick={() => setOnlyUnassigned((v) => !v)} className={`of-topic-btn ${onlyUnassigned ? 'of-topic-btn-active' : ''}`}>
-                  👤 Sin asesor ({adminLeadsInRange.filter((l) => !l.advisorSlug && (sourceFilter === 'all' || l.source === sourceFilter)).length})
+                  👤 Sin asesor ({adminLeadsInRange.filter((l) => !l.advisorSlug && (l.source === 'web' || !!l.whatsapp) && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
                 <button onClick={() => setOnlyPending((v) => !v)} className={`of-topic-btn ${onlyPending ? 'of-topic-btn-active' : ''}`}>
                   ⏳ Pendientes ({adminLeadsInRange.filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
@@ -1631,10 +1905,10 @@ export default function OficinaVirtualPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredAdminLeads.slice(0, 120).map((lead) => (
+                    {paginatedAdminLeads.map((lead) => (
                       <tr key={lead.clientId}>
-                        <td>
-                          <strong>{lead.name || '—'}</strong>
+                        <td style={{ cursor: 'pointer' }} onClick={() => handleOpenChat(lead)} title="Ver resumen completo del cliente">
+                          <strong style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>{lead.name || '—'}</strong>
                           <div className="of-muted">{lead.username ? `@${lead.username}` : lead.clientId}</div>
                         </td>
                         <td style={{ fontFamily: 'monospace' }}>{lead.whatsapp || '—'}</td>
@@ -1663,7 +1937,31 @@ export default function OficinaVirtualPage() {
                         </td>
                         <td>
                           {lead.source === 'instagram' ? (
-                            <button onClick={() => handleOpenChat(lead)} className="of-btn-outline">Ver</button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <button onClick={() => handleOpenChat(lead)} className="of-btn-outline" style={{ padding: '4px 9px', fontSize: 11 }}>Ver</button>
+                              {lead.advisorSlug ? (
+                                <a
+                                  href={buildLeadShareWaUrl(lead, lead.advisorSlug)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={() => trackWaShared(lead, lead.advisorSlug)}
+                                  className="of-btn-green"
+                                  style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                                  title="Enviar ficha del cliente directo al WhatsApp del asesor asignado"
+                                >
+                                  Pasar WA ↗
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => alert('Primero selecciona un asesor en la columna Asesor para enviarle la ficha por WhatsApp.')}
+                                  className="of-btn-outline"
+                                  style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                                >
+                                  Pasar WA
+                                </button>
+                              )}
+                            </div>
                           ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span className="of-pill of-pill-dark">Web</span>
@@ -1699,7 +1997,38 @@ export default function OficinaVirtualPage() {
                   </tbody>
                 </table>
               </div>
+
+              {filteredAdminLeads.length > CRM_PAGE_SIZE && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 14, paddingTop: 12, borderTop: '1px solid #E2E8F0' }}>
+                  <div className="of-muted" style={{ fontSize: 12.5 }}>
+                    Mostrando {(crmPage - 1) * CRM_PAGE_SIZE + 1}–{Math.min(crmPage * CRM_PAGE_SIZE, filteredAdminLeads.length)} de <strong>{filteredAdminLeads.length}</strong> clientes
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      disabled={crmPage <= 1}
+                      onClick={() => setCrmPage((p) => Math.max(1, p - 1))}
+                    >
+                      ← Anterior
+                    </button>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#05141F' }}>
+                      Página {crmPage} de {crmTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      disabled={crmPage >= crmTotalPages}
+                      onClick={() => setCrmPage((p) => Math.min(crmTotalPages, p + 1))}
+                    >
+                      Siguiente →
+                    </button>
+                  </div>
+                </div>
+              )}
             </section>
+            </>
+            )}
           </div>
         )}
 
@@ -1816,11 +2145,10 @@ export default function OficinaVirtualPage() {
           </section>
         )}
 
-          </>
-        )}
-      </main>
+        </main>
+      </div>
 
-      {/* MODAL CONVERSACIÓN + SIDEBAR DE RESUMEN & CITA */}
+      {/* DRAWER / MODAL CONVERSACIÓN + RESUMEN COMPLETO DEL CLIENTE & REDIRECCIÓN */}
       {openLead && (() => {
         const allClientText = turns.filter((t) => t.author === 'client').map((t) => t.text).join(' ').toLowerCase();
         const wantsShowroom = /\b(showroom|cita|visitar|pasar|ir al|concesionario|verlo|verla|mañana)\b/.test(allClientText);
@@ -1861,7 +2189,14 @@ export default function OficinaVirtualPage() {
 
             <div className="of-modal-split">
               <div className="of-modal-body">
-                {loadingChat ? (
+                {openLead.source === 'web' ? (
+                  <div className="of-card" style={{ background: '#F8FAFC' }}>
+                    <div className="of-quick-kicker">Solicitud desde Formulario Web</div>
+                    <div style={{ fontSize: 13.5, color: '#05141F', marginTop: 8, lineHeight: 1.55 }}>
+                      {openLead.snippet || 'El cliente completó el formulario web de cotización.'}
+                    </div>
+                  </div>
+                ) : loadingChat ? (
                   <div className="of-muted" style={{ textAlign: 'center', padding: 24 }}>Cargando conversación...</div>
                 ) : (
                   turns.map((t, idx) => (
@@ -1877,6 +2212,54 @@ export default function OficinaVirtualPage() {
 
               <aside className="of-modal-sidebar">
                 <div className="of-quick-kicker">Resumen del cliente</div>
+                {isAdmin && data && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 10, borderBottom: '1px solid #E2E8F0' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <select
+                        className="of-select"
+                        style={{ padding: '6px 30px 6px 8px', fontSize: 12 }}
+                        value={openLead.advisorSlug || ''}
+                        onChange={(e) => {
+                          const slug = e.target.value;
+                          setOpenLead({ ...openLead, advisorSlug: slug || null });
+                          handleUpdateLead(openLead.clientId, { advisorSlug: slug });
+                        }}
+                      >
+                        <option value="">Sin asesor</option>
+                        {data.advisors.map((a) => (
+                          <option key={a.slug} value={a.slug}>{a.name}</option>
+                        ))}
+                      </select>
+                      <select
+                        className="of-select"
+                        style={{ padding: '6px 30px 6px 8px', fontSize: 12 }}
+                        value={openLead.status}
+                        onChange={(e) => {
+                          const st = e.target.value;
+                          setOpenLead({ ...openLead, status: st });
+                          handleUpdateLead(openLead.clientId, { status: st });
+                        }}
+                      >
+                        <option value="pendiente">Pendiente</option>
+                        <option value="contactado">Contactado</option>
+                        <option value="en_gestion">En gestión</option>
+                        <option value="cerrado">Cerrado</option>
+                      </select>
+                    </div>
+                    {openLead.advisorSlug && (
+                      <a
+                        href={buildLeadShareWaUrl(openLead, openLead.advisorSlug)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => trackWaShared(openLead, openLead.advisorSlug)}
+                        className="of-btn-green"
+                        style={{ width: '100%', textAlign: 'center', fontSize: 12 }}
+                      >
+                        Enviar ficha por WhatsApp al asesor ↗
+                      </a>
+                    )}
+                  </div>
+                )}
                 <div className="of-summary-row">
                   <span className="of-summary-label">Nombre</span>
                   <span className="of-summary-val">{openLead.name || 'Sin indicar'}</span>

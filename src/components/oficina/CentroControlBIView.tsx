@@ -199,20 +199,48 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
   const segCount = Array.isArray(metaIntel?.segLeads) ? metaIntel.segLeads.length : 0;
   const isRefreshing = leadsLoading || metaLoading || metaIntelLoading || clarityLoading;
 
-  const tabs: Array<{ id: BiTab; label: string; badge?: string; badgeUrgent?: boolean }> = [
-    { id: 'panel_visual', label: '📊 Panel Visual BI', badge: 'Live' },
-    { id: 'segmentacion', label: '🎯 CRM Tópicos IG', badge: segCount > 0 ? String(segCount) : '—' },
-    { id: 'alertas', label: '🚨 Alertas en Vivo', badge: urgentCount > 0 ? `${urgentCount} urg.` : 'OK', badgeUrgent: urgentCount > 0 },
-    { id: 'meta', label: '📣 Meta Ads & IG' },
-    { id: 'clarity', label: '🌐 Web & Clarity' },
-    { id: 'salud', label: '🩺 Salud Digital' },
-    { id: 'bot', label: '🤖 Gestor del Bot' },
-    { id: 'playbook', label: '📘 Playbook & Estrategia', badge: '70/30' },
+  const pillars: Array<{
+    id: 'pauta' | 'salud' | 'bot';
+    label: string;
+    defaultTab: BiTab;
+    tabs: Array<{ id: BiTab; label: string; badge?: string; badgeUrgent?: boolean }>;
+  }> = [
+    {
+      id: 'pauta',
+      label: '1. Embudo & Pauta',
+      defaultTab: 'panel_visual',
+      tabs: [
+        { id: 'panel_visual', label: 'Panel Visual BI', badge: 'Live' },
+        { id: 'meta', label: 'Meta Ads & IG' },
+        { id: 'clarity', label: 'Web & Clarity' },
+      ],
+    },
+    {
+      id: 'salud',
+      label: '2. Alertas & Salud',
+      defaultTab: 'alertas',
+      tabs: [
+        { id: 'alertas', label: 'Alertas en Vivo', badge: urgentCount > 0 ? `${urgentCount} urg.` : 'OK', badgeUrgent: urgentCount > 0 },
+        { id: 'salud', label: 'Salud Digital' },
+        { id: 'playbook', label: 'Playbook & Estrategia', badge: '70/30' },
+      ],
+    },
+    {
+      id: 'bot',
+      label: '3. Gestor del Bot & Tópicos',
+      defaultTab: 'bot',
+      tabs: [
+        { id: 'bot', label: 'Gestor del Bot' },
+        { id: 'segmentacion', label: 'CRM Tópicos IG', badge: segCount > 0 ? String(segCount) : '—' },
+      ],
+    },
   ];
 
+  const activePillar = pillars.find((p) => p.tabs.some((t) => t.id === activeTab)) || pillars[0];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      {/* Barra de navegación interna del Centro de Control BI */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* Barra limpia de 3 pilares ejecutivos */}
       <div
         style={{
           background: '#ffffff',
@@ -220,44 +248,63 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
           borderRadius: '12px',
           padding: '12px 14px',
           display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
           gap: '10px',
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', flex: 1 }}>
-          {tabs.map((t) => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 13px',
-                  borderRadius: '8px',
-                  border: active ? '1px solid #05141F' : '1px solid #e2e8f0',
-                  background: active ? '#05141F' : '#f8fafc',
-                  color: active ? '#ffffff' : '#334155',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span>{t.label}</span>
-                {t.badge && (
-                  <span
-                    style={{
-                      fontSize: '10.5px',
-                      padding: '1px 6px',
-                      borderRadius: '999px',
-                      background: t.badgeUrgent
-                        ? '#fee2e2'
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <div className="of-subtabs" style={{ marginBottom: 0 }}>
+            {pillars.map((p) => {
+              const isAct = p.id === activePillar.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setActiveTab(p.defaultTab)}
+                  className={`of-subtab ${isAct ? 'of-subtab-active' : ''}`}
+                >
+                  {p.label}
+                  {p.id === 'salud' && urgentCount > 0 && (
+                    <span style={{ marginLeft: 6, background: '#dc2626', color: '#fff', borderRadius: 999, padding: '1px 6px', fontSize: 10 }}>
+                      {urgentCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {activePillar.tabs.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 11px',
+                    borderRadius: '8px',
+                    border: active ? '1px solid #05141F' : '1px solid #e2e8f0',
+                    background: active ? '#05141F' : '#f8fafc',
+                    color: active ? '#ffffff' : '#334155',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>{t.label}</span>
+                  {t.badge && (
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        padding: '1px 6px',
+                        borderRadius: '999px',
+                        background: t.badgeUrgent
+                          ? '#fee2e2'
                         : active
                         ? 'rgba(255,255,255,0.2)'
                         : '#e2e8f0',
@@ -294,6 +341,7 @@ export function CentroControlBIView({ adminKey }: CentroControlBIViewProps) {
           <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
           {isRefreshing ? 'Sincronizando...' : 'Actualizar todo'}
         </button>
+        </div>
       </div>
 
       {/* Vistas del Centro de Control BI */}

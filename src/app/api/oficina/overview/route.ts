@@ -252,7 +252,7 @@ export async function GET(req: Request) {
     const adAccountId = process.env.META_AD_ACCOUNT_ID;
     const token = process.env.META_ACCESS_TOKEN;
     if (adAccountId && token) {
-      const url = `https://graph.facebook.com/v21.0/${adAccountId}/insights?fields=spend,impressions,reach,clicks,actions&date_preset=this_month&access_token=${encodeURIComponent(token)}`;
+      const url = `https://graph.facebook.com/v21.0/${adAccountId}/insights?fields=spend,impressions,reach,clicks,actions&date_preset=maximum&access_token=${encodeURIComponent(token)}`;
       const mRes = await fetch(url, { next: { revalidate: 300 } });
       if (mRes.ok) {
         const mJson = await mRes.json();
