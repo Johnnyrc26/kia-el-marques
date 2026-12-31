@@ -62,6 +62,7 @@ interface OverviewData {
   advisorSummary?: AdvisorSummary[];
   botHealth?: { client24h: number; agent24h: number; lastAgentAt: string | null };
   metaSummary?: { spendUsd: number; impressions: number; reach: number; clicks: number; leads: number; source: string } | null;
+  funnelMetrics?: { assigned7d: number; waShared7d: number; proforma7d: number };
 }
 
 interface OfficeEvent {
@@ -218,6 +219,9 @@ export default function OficinaVirtualPage() {
   const [sourceFilter, setSourceFilter] = useState<'all' | 'web' | 'instagram'>('all');
   const [onlyUnassigned, setOnlyUnassigned] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
+  const [dateRange, setDateRange] = useState<'today' | '7d' | '30d' | 'all'>('all');
+  const [copiedExecReport, setCopiedExecReport] = useState(false);
+  const [lastAssigned, setLastAssigned] = useState<{ lead: LeadItem; advisorSlug: string; advisorName: string } | null>(null);
   const [search, setSearch] = useState('');
 
   const [openLead, setOpenLead] = useState<LeadItem | null>(null);
@@ -487,7 +491,40 @@ export default function OficinaVirtualPage() {
     await loadData();
   };
 
+  const ADVISOR_PHONES: Record<string, string> = {
+    'gabriel-petit': '584225422125',
+    'homar-bonilla': '584225422127',
+    'heber-ibanez': '584225422130',
+    'eduardo-revollo': '584225422121',
+    'ricardo-carrasco': '584222027578',
+    'carlos-arias': '584243500312',
+  };
+
+  const buildLeadShareWaUrl = (lead: LeadItem, advisorSlug?: string | null) => {
+    const phone = advisorSlug ? ADVISOR_PHONES[advisorSlug] || '' : '';
+    const msg = [
+      `*LEAD ${lead.source === 'web' ? 'WEB' : 'INSTAGRAM'} · KIA EL MARQUÉS*`,
+      `• Nombre: ${lead.name || 'No indicado'}`,
+      lead.whatsapp ? `• WhatsApp: ${lead.whatsapp}` : null,
+      lead.username ? `• Instagram: @${lead.username}` : null,
+      lead.model ? `• Modelo de interés: ${lead.model}` : null,
+      lead.initialUsd ? `• Inicial estimada: USD ${lead.initialUsd.toLocaleString()}` : null,
+      lead.lender ? `• Banco / Financiamiento: ${lead.lender}` : null,
+      lead.snippet ? `• Contexto: ${lead.snippet}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  };
+
   const handleUpdateLead = async (clientId: string, patch: { status?: string; advisorSlug?: string }) => {
+    if (patch.advisorSlug) {
+      const leadObj = (data?.allLeads || []).find((l) => l.clientId === clientId);
+      const advObj = (data?.advisors || []).find((a) => a.slug === patch.advisorSlug);
+      if (leadObj && advObj) {
+        setLastAssigned({ lead: leadObj, advisorSlug: advObj.slug, advisorName: advObj.name });
+      }
+    }
     await fetch('/api/oficina/leads', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -511,8 +548,130 @@ export default function OficinaVirtualPage() {
     }
   };
 
-  const filteredAdminLeads = useMemo(() => {
+  const trackWaShared = (lead: LeadItem, advisorSlug?: string | null) => {
+    fetch('/api/oficina/lead-events', {
+      method: 'POST',
+      headers: buildHeaders(true),
+      body: JSON.stringify({
+        clientId: lead.clientId,
+        eventType: 'whatsapp_compartido',
+        source: lead.source,
+        advisorSlug: advisorSlug || lead.advisorSlug || null,
+      }),
+    }).catch(() => {});
+  };
+
+  const isWithinDateRange = (iso: string, range: 'today' | '7d' | '30d' | 'all') => {
+    if (range === 'all') return true;
+    if (!iso) return false;
+    const t = new Date(iso).getTime();
+    if (Number.isNaN(t)) return false;
+    const nowVet = new Date(Date.now() - 4 * 3600 * 1000);
+    const itemVet = new Date(t - 4 * 3600 * 1000);
+    if (range === 'today') {
+      return (
+        itemVet.getUTCFullYear() === nowVet.getUTCFullYear() &&
+        itemVet.getUTCMonth() === nowVet.getUTCMonth() &&
+        itemVet.getUTCDate() === nowVet.getUTCDate()
+      );
+    }
+    const days = range === '7d' ? 7 : 30;
+    return Date.now() - t <= days * 86400 * 1000;
+  };
+
+  const adminLeadsInRange = useMemo(() => {
     const list = data?.allLeads || [];
+    return list.filter((l) => isWithinDateRange(l.lastAt, dateRange));
+  }, [data?.allLeads, dateRange]);
+
+  const adminKpis = useMemo(() => {
+    const all = data?.allLeads || [];
+    const todayLeads = all.filter((l) => isWithinDateRange(l.lastAt, 'today'));
+    const unassignedWeb = all.filter((l) => l.source === 'web' && !l.advisorSlug).length;
+    const unassignedIg = all.filter((l) => l.source === 'instagram' && !l.advisorSlug).length;
+    const rangeList = adminLeadsInRange;
+    const banesco = rangeList.filter((l) => l.tags.includes('banesco')).length;
+    const provincial = rangeList.filter((l) => l.tags.includes('provincial')).length;
+    const contado = rangeList.filter((l) => l.tags.includes('contado')).length;
+    const creditBase = banesco + provincial + rangeList.filter((l) => l.tags.includes('usd') || l.tags.includes('mercantil')).length;
+    const creditPct = creditBase + contado > 0 ? Math.round((creditBase / (creditBase + contado)) * 100) : 0;
+    const modelCounts: Record<string, number> = {};
+    for (const l of rangeList) {
+      const m = (l.model || '').trim();
+      if (m) modelCounts[m] = (modelCounts[m] || 0) + 1;
+    }
+    const topModels = Object.entries(modelCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+    return {
+      todayTotal: todayLeads.length,
+      todayWeb: todayLeads.filter((l) => l.source === 'web').length,
+      todayIg: todayLeads.filter((l) => l.source === 'instagram').length,
+      unassignedTotal: unassignedWeb + unassignedIg,
+      unassignedWeb,
+      unassignedIg,
+      banesco,
+      provincial,
+      contado,
+      creditPct,
+      topModels,
+    };
+  }, [data?.allLeads, adminLeadsInRange]);
+
+  const copyExecutiveReport = () => {
+    const rangeLabel = dateRange === 'today' ? 'Hoy' : dateRange === '7d' ? 'Últimos 7 días' : dateRange === '30d' ? 'Últimos 30 días' : 'Histórico completo';
+    const list = adminLeadsInRange;
+    const webCnt = list.filter((l) => l.source === 'web').length;
+    const igCnt = list.filter((l) => l.source === 'instagram').length;
+    const withWa = list.filter((l) => !!l.whatsapp).length;
+    const waPct = list.length > 0 ? Math.round((withWa / list.length) * 100) : 0;
+    const modelsLine = adminKpis.topModels.length > 0
+      ? adminKpis.topModels.map(([m, c], i) => `${i + 1}) ${m} (${c})`).join(' · ')
+      : 'Sin modelos especificados';
+    const advLines = (data?.advisorSummary || [])
+      .map((a) => `• ${a.name}: ${a.total} asignados (${a.en_gestion + a.contactado + a.cerrado} gestionados)`)
+      .join('\n');
+    const bottlenecks: string[] = [];
+    if (adminKpis.unassignedWeb > 0) bottlenecks.push(`${adminKpis.unassignedWeb} leads Web sin asesor asignado`);
+    if (adminKpis.unassignedIg > 0) bottlenecks.push(`${adminKpis.unassignedIg} leads IG sin asesor asignado`);
+    if (bottlenecks.length === 0) bottlenecks.push('Sin cuellos de botella críticos en asignación');
+
+    const nowStr = new Date().toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const report = [
+      `*REPORTE EJECUTIVO COMERCIAL · KIA EL MARQUÉS*`,
+      `Periodo: ${rangeLabel} · Corte: ${nowStr} VET`,
+      ``,
+      `*1. VOLUMEN Y CANALES*`,
+      `• Leads totales: ${list.length} (Web: ${webCnt} · Instagram DM: ${igCnt})`,
+      `• Con WhatsApp: ${withWa} (${waPct}%) · Sin asesor: ${adminKpis.unassignedTotal}`,
+      ``,
+      `*2. DEMANDA VS. PAUTA*`,
+      `• Top modelos: ${modelsLine}`,
+      `• Financiamiento: ${adminKpis.creditPct}% crédito (Banesco: ${adminKpis.banesco} · Provincial: ${adminKpis.provincial} · Contado: ${adminKpis.contado})`,
+      data?.metaSummary
+        ? `• Meta Ads (Mes): $${data.metaSummary.spendUsd.toFixed(0)} invertidos · ${data.metaSummary.clicks.toLocaleString()} clics · ${data.metaSummary.leads} conv.`
+        : `• Meta Ads: Consultar en Centro de Control BI`,
+      ``,
+      `*3. RENDIMIENTO POR ASESOR*`,
+      advLines || '• Sin datos de asesores',
+      ``,
+      `*4. CUELLOS DE BOTELLA*`,
+      ...bottlenecks.map((b) => `• ${b}`),
+      ``,
+      `*5. ACCIÓN RECOMENDADA HOY*`,
+      adminKpis.unassignedWeb > 0
+        ? `• Asignar los ${adminKpis.unassignedWeb} leads Web pendientes y compartir ficha por WhatsApp a los asesores.`
+        : `• Hacer seguimiento a los leads en estado Pendiente y mantener rotación equilibrada.`,
+    ].join('\n');
+
+    navigator.clipboard.writeText(report).then(() => {
+      setCopiedExecReport(true);
+      setTimeout(() => setCopiedExecReport(false), 2500);
+    }).catch(() => {});
+  };
+
+  const filteredAdminLeads = useMemo(() => {
+    const list = adminLeadsInRange;
     const q = search.trim().toLowerCase();
     return list.filter((l) => {
       if (sourceFilter === 'web' && l.source !== 'web') return false;
@@ -523,7 +682,7 @@ export default function OficinaVirtualPage() {
       if (!q) return true;
       return `${l.name} ${l.username} ${l.whatsapp} ${l.model} ${l.lender} ${l.snippet}`.toLowerCase().includes(q);
     });
-  }, [data?.allLeads, sourceFilter, onlyUnassigned, onlyPending, topic, search]);
+  }, [adminLeadsInRange, sourceFilter, onlyUnassigned, onlyPending, topic, search]);
 
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1294,31 +1453,82 @@ export default function OficinaVirtualPage() {
               </div>
             </section>
 
+            <section className="of-kpi-grid">
+              <div className="of-card">
+                <div className="of-quick-kicker">Nuevos Hoy &amp; Sin Asesor</div>
+                <div className="of-kpi-val">{adminKpis.todayTotal} hoy</div>
+                <div className="of-muted">
+                  Sin asesor: <strong>{adminKpis.unassignedTotal}</strong> (Web: {adminKpis.unassignedWeb} · IG: {adminKpis.unassignedIg})
+                </div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Demanda Crédito vs. Contado</div>
+                <div className="of-kpi-val">{adminKpis.creditPct}% crédito</div>
+                <div className="of-muted">Banesco: {adminKpis.banesco} · Prov: {adminKpis.provincial} · Contado: {adminKpis.contado}</div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Top Modelos (Rango)</div>
+                <div className="of-kpi-val" style={{ fontSize: 18 }}>
+                  {adminKpis.topModels[0] ? `${adminKpis.topModels[0][0]} (${adminKpis.topModels[0][1]})` : '—'}
+                </div>
+                <div className="of-muted">
+                  {adminKpis.topModels.slice(1).map(([m, c]) => `${m}: ${c}`).join(' · ') || 'Sin datos adicionales'}
+                </div>
+              </div>
+              <div className="of-card">
+                <div className="of-quick-kicker">Traspaso a Asesores (7d)</div>
+                <div className="of-kpi-val">{data.funnelMetrics?.waShared7d ?? 0} WA</div>
+                <div className="of-muted">
+                  {data.funnelMetrics?.assigned7d ?? 0} asignados · {data.funnelMetrics?.proforma7d ?? 0} en gestión
+                </div>
+              </div>
+            </section>
+
             <section className="of-card">
               <div className="of-section-head">
                 <div>
                   <h2 className="of-h2">CRM Rápido de Tópicos (En Vivo)</h2>
-                  <div className="of-muted">Filtra por presupuesto, banco o modelo, asigna asesores o exporta CSV.</div>
+                  <div className="of-muted">Filtra por fecha, canal, presupuesto, banco o modelo, asigna asesores o copia el reporte ejecutivo.</div>
                 </div>
-                <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button type="button" onClick={copyExecutiveReport} className="of-btn-outline">
+                    {copiedExecReport ? '✓ Reporte copiado' : '📋 Reporte Ejecutivo'}
+                  </button>
+                  <button onClick={exportCsv} className="of-btn-green">⬇ Exportar CSV ({filteredAdminLeads.length})</button>
+                </div>
               </div>
 
-              <div className="of-pills-wrap" style={{ marginBottom: 10 }}>
+              <div className="of-pills-wrap" style={{ marginBottom: 8 }}>
+                {([
+                  { k: 'today', l: 'Hoy' },
+                  { k: '7d', l: 'Últimos 7d' },
+                  { k: '30d', l: 'Últimos 30d' },
+                  { k: 'all', l: 'Todo' },
+                ] as const).map((r) => (
+                  <button
+                    key={r.k}
+                    onClick={() => setDateRange(r.k)}
+                    className={`of-topic-btn ${dateRange === r.k ? 'of-topic-btn-active' : ''}`}
+                  >
+                    {r.l}
+                  </button>
+                ))}
+                <span style={{ width: 1, height: 22, background: '#E2E8F0', margin: '0 4px', alignSelf: 'center' }} />
                 <button onClick={() => setSourceFilter('all')} className={`of-topic-btn ${sourceFilter === 'all' ? 'of-topic-btn-active' : ''}`}>
-                  Todos ({data.allLeads?.length ?? 0})
+                  Todos ({adminLeadsInRange.length})
                 </button>
                 <button onClick={() => setSourceFilter('web')} className={`of-topic-btn ${sourceFilter === 'web' ? 'of-topic-btn-active' : ''}`}>
-                  🌐 Web ({(data.allLeads || []).filter((l) => l.source === 'web').length})
+                  🌐 Web ({adminLeadsInRange.filter((l) => l.source === 'web').length})
                 </button>
                 <button onClick={() => setSourceFilter('instagram')} className={`of-topic-btn ${sourceFilter === 'instagram' ? 'of-topic-btn-active' : ''}`}>
-                  📸 Instagram ({(data.allLeads || []).filter((l) => l.source === 'instagram').length})
+                  📸 Instagram ({adminLeadsInRange.filter((l) => l.source === 'instagram').length})
                 </button>
                 <span style={{ width: 1, height: 22, background: '#E2E8F0', margin: '0 4px', alignSelf: 'center' }} />
                 <button onClick={() => setOnlyUnassigned((v) => !v)} className={`of-topic-btn ${onlyUnassigned ? 'of-topic-btn-active' : ''}`}>
-                  👤 Sin asesor ({(data.allLeads || []).filter((l) => !l.advisorSlug && (sourceFilter === 'all' || l.source === sourceFilter)).length})
+                  👤 Sin asesor ({adminLeadsInRange.filter((l) => !l.advisorSlug && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
                 <button onClick={() => setOnlyPending((v) => !v)} className={`of-topic-btn ${onlyPending ? 'of-topic-btn-active' : ''}`}>
-                  ⏳ Pendientes ({(data.allLeads || []).filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
+                  ⏳ Pendientes ({adminLeadsInRange.filter((l) => l.status === 'pendiente' && (sourceFilter === 'all' || l.source === sourceFilter)).length})
                 </button>
               </div>
 
@@ -1365,6 +1575,48 @@ export default function OficinaVirtualPage() {
                   </button>
                 )}
               </div>
+
+              {lastAssigned && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '10px 14px',
+                    marginBottom: 12,
+                    borderRadius: 10,
+                    background: '#ECFDF5',
+                    border: '1px solid #A7F3D0',
+                  }}
+                >
+                  <div style={{ fontSize: 13, color: '#065F46' }}>
+                    ✅ <strong>{lastAssigned.lead.name || lastAssigned.lead.username || 'Cliente'}</strong> asignado a{' '}
+                    <strong>{lastAssigned.advisorName}</strong>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <a
+                      href={buildLeadShareWaUrl(lastAssigned.lead, lastAssigned.advisorSlug)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => trackWaShared(lastAssigned.lead, lastAssigned.advisorSlug)}
+                      className="of-btn-green"
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                    >
+                      Enviar ficha por WhatsApp a {lastAssigned.advisorName} ↗
+                    </a>
+                    <button
+                      type="button"
+                      className="of-btn-outline"
+                      style={{ padding: '5px 9px', fontSize: 11 }}
+                      onClick={() => setLastAssigned(null)}
+                    >
+                      Cerrar
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="of-table-wrap">
                 <table className="of-table">
@@ -1415,30 +1667,30 @@ export default function OficinaVirtualPage() {
                           ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span className="of-pill of-pill-dark">Web</span>
-                              {lead.whatsapp && (
-                                <a
-                                  href={`https://wa.me/?text=${encodeURIComponent(
-                                    [
-                                      `*LEAD WEB · KIA EL MARQUÉS*`,
-                                      `• Nombre: ${lead.name || 'No indicado'}`,
-                                      `• WhatsApp: ${lead.whatsapp}`,
-                                      lead.model ? `• Modelo de interés: ${lead.model}` : null,
-                                      lead.initialUsd ? `• Inicial estimada: USD ${lead.initialUsd.toLocaleString()}` : null,
-                                      lead.lender ? `• Banco / Financiamiento: ${lead.lender}` : null,
-                                      lead.snippet ? `• Contexto: ${lead.snippet}` : null,
-                                    ]
-                                      .filter(Boolean)
-                                      .join('\n')
-                                  )}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="of-btn-green"
-                                  style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
-                                  title="Compartir ficha del cliente por WhatsApp con un asesor"
-                                >
-                                  Pasar WA ↗
-                                </a>
-                              )}
+                              {lead.whatsapp &&
+                                (lead.advisorSlug ? (
+                                  <a
+                                    href={buildLeadShareWaUrl(lead, lead.advisorSlug)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => trackWaShared(lead, lead.advisorSlug)}
+                                    className="of-btn-green"
+                                    style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                                    title="Enviar ficha del cliente directo al WhatsApp del asesor asignado"
+                                  >
+                                    Pasar WA ↗
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => alert('Primero selecciona un asesor en la columna Asesor para enviarle la ficha por WhatsApp.')}
+                                    className="of-btn-outline"
+                                    style={{ padding: '4px 8px', fontSize: 11, whiteSpace: 'nowrap' }}
+                                    title="Selecciona un asesor primero"
+                                  >
+                                    Asigna asesor
+                                  </button>
+                                ))}
                             </div>
                           )}
                         </td>

@@ -37,6 +37,23 @@ export async function PATCH(req: Request) {
       if (adv) updates.advisor_name = adv.name;
     }
     await updateLead(webId, updates as any);
+    try {
+      const pool = getOfficePool();
+      if (advisorSlug) {
+        await pool.query(
+          `INSERT INTO office_lead_events (client_id, event_type, source, advisor_slug, actor_email, meta)
+           VALUES ($1, 'asesor_asignado', 'web', $2, $3, '{}'::jsonb)`,
+          [clientId, advisorSlug, user.email],
+        );
+      }
+      if (status === 'en_gestion') {
+        await pool.query(
+          `INSERT INTO office_lead_events (client_id, event_type, source, advisor_slug, actor_email, meta)
+           VALUES ($1, 'proforma_solicitada', 'web', $2, $3, $4::jsonb)`,
+          [clientId, advisorSlug || null, user.email, JSON.stringify({ status })],
+        );
+      }
+    } catch {}
     return NextResponse.json({ ok: true, clientId, advisorSlug, status });
   }
 
@@ -54,6 +71,15 @@ export async function PATCH(req: Request) {
        ON CONFLICT (client_id) DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()`,
       [clientId, targetSlug, status || 'pendiente', user.email],
     );
+    if (status === 'en_gestion') {
+      try {
+        await pool.query(
+          `INSERT INTO office_lead_events (client_id, event_type, source, advisor_slug, actor_email, meta)
+           VALUES ($1, 'proforma_solicitada', 'instagram', $2, $3, $4::jsonb)`,
+          [clientId, targetSlug, user.email, JSON.stringify({ status })],
+        );
+      } catch {}
+    }
     return NextResponse.json({ ok: true, clientId, advisorSlug: targetSlug, status: status || 'pendiente' });
   }
 
@@ -72,6 +98,23 @@ export async function PATCH(req: Request) {
          updated_at = NOW()`,
     [clientId, finalSlug, finalStatus, user.email],
   );
+
+  try {
+    if (advisorSlug) {
+      await pool.query(
+        `INSERT INTO office_lead_events (client_id, event_type, source, advisor_slug, actor_email, meta)
+         VALUES ($1, 'asesor_asignado', 'instagram', $2, $3, '{}'::jsonb)`,
+        [clientId, finalSlug, user.email],
+      );
+    }
+    if (status === 'en_gestion') {
+      await pool.query(
+        `INSERT INTO office_lead_events (client_id, event_type, source, advisor_slug, actor_email, meta)
+         VALUES ($1, 'proforma_solicitada', 'instagram', $2, $3, $4::jsonb)`,
+        [clientId, finalSlug, user.email, JSON.stringify({ status })],
+      );
+    }
+  } catch {}
 
   return NextResponse.json({ ok: true, clientId, advisorSlug: finalSlug, status: finalStatus });
 }

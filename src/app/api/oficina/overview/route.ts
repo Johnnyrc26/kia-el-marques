@@ -276,6 +276,26 @@ export async function GET(req: Request) {
     metaSummary = null;
   }
 
+  // Métricas del embudo operativo (últimos 7 días desde office_v_funnel_daily)
+  let funnelMetrics = {
+    assigned7d: 0,
+    waShared7d: 0,
+    proforma7d: 0,
+  };
+  try {
+    const fRes = await pool.query(`
+      SELECT event_type, COALESCE(SUM(unique_leads), 0)::int AS total
+      FROM office_v_funnel_daily
+      WHERE day_vet >= ((NOW() AT TIME ZONE 'America/Caracas')::date - INTERVAL '7 days')
+      GROUP BY event_type
+    `);
+    for (const r of fRes.rows) {
+      if (r.event_type === 'asesor_asignado') funnelMetrics.assigned7d = Number(r.total || 0);
+      if (r.event_type === 'whatsapp_compartido') funnelMetrics.waShared7d = Number(r.total || 0);
+      if (r.event_type === 'proforma_solicitada') funnelMetrics.proforma7d = Number(r.total || 0);
+    }
+  } catch {}
+
   return NextResponse.json({
     ...basePayload,
     allLeads,
@@ -286,6 +306,7 @@ export async function GET(req: Request) {
       lastAgentAt: botRes.rows[0]?.last_agent_at || null,
     },
     metaSummary,
+    funnelMetrics,
   });
   } catch (err: any) {
     console.error('API /api/oficina/overview error:', err);
